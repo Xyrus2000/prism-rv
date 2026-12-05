@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "PRISM-RV"
+version: 0.1.0
+date-released: 2026-12-05
+url: "https://github.com/Xyrus2000/prism-rv"
+repository-code: "https://github.com/Xyrus2000/prism-rv.git"
+license: MIT
+authors:
+  - name: "Xyrus2000"
+    alias: "Xyrus2000"
+    website: "https://github.com/Xyrus2000"
