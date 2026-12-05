@@ -406,7 +406,7 @@ def _vet_candidate(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Open-archive blind exoplanet hunt on unconfirmed ESO HARPS stars.")
-    parser.add_argument("--targets-json", type=Path, default=Path("configs/blind_hunt_targets.json"))
+    parser.add_argument("--targets-json", type=Path, default=REPO_ROOT / "configs/blind_hunt_targets.json")
     parser.add_argument("--discover-targets", action="store_true", help="Discover unconfirmed HARPS stars via ESO+NASA+SIMBAD TAP.")
     parser.add_argument("--num-targets", type=int, default=25)
     parser.add_argument("--min-obs", type=int, default=65)
@@ -421,21 +421,21 @@ def main() -> None:
         help="Optional target JSON file(s) whose coordinates should be excluded during --discover-targets.",
     )
     parser.add_argument("--instrument", type=str, default="HARPS", choices=["HARPS", "ESPRESSO"])
-    parser.add_argument("--data-dir", type=Path, default=Path("data/eso_harps_blind_hunt"))
-    parser.add_argument("--cache-dir", type=Path, default=Path("data/eso_harps_fits_cache"))
+    parser.add_argument("--data-dir", type=Path, default=REPO_ROOT / "data/eso_harps_blind_hunt")
+    parser.add_argument("--cache-dir", type=Path, default=REPO_ROOT / "data/eso_harps_fits_cache")
     parser.add_argument(
         "--checkpoint",
         type=Path,
-        default=Path("checkpoints/prism_rv_v95_cahk.pt"),
+        default=REPO_ROOT / "checkpoints/prism_rv_v95_cahk.pt",
         help="Path to PRISM-RV checkpoint (default: v9.5 +Ca II H&K; falls back to v9-moe when Ca II H&K is absent).",
     )
     parser.add_argument(
         "--fallback-checkpoint",
         type=Path,
-        default=Path("checkpoints/prism_rv_v9_moe.pt"),
+        default=REPO_ROOT / "checkpoints/prism_rv_v9_moe.pt",
         help="Optional 6-feature v9-moe fallback checkpoint used when a star lacks valid cahk_s_index.npy.",
     )
-    parser.add_argument("--out-dir", type=Path, default=Path("runs/blind_hunt"))
+    parser.add_argument("--out-dir", type=Path, default=REPO_ROOT / "runs/blind_hunt")
     parser.add_argument("--max-epochs", type=int, default=100)
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args()
