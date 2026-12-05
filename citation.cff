@@ -3,6 +3,7 @@ message: "If you use this software, please cite it as below."
 title: "PRISM-RV"
 version: 0.1.0
 date-released: 2026-12-05
+doi: "10.5281/zenodo.24872558"
 url: "https://github.com/Xyrus2000/prism-rv"
 repository-code: "https://github.com/Xyrus2000/prism-rv.git"
 license: MIT
