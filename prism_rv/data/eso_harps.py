@@ -213,6 +213,33 @@ def _header_float(hdr: Any, keys: tuple[str, ...], default: float) -> float:
     return float(default)
 
 
+def _compute_activity_indices(
+    wave: np.ndarray, raw_flux: np.ndarray, drs_rv_km_s: float
+) -> tuple[float, float]:
+    """Compute rest-frame Mount Wilson Ca II H&K S-index and H-alpha index."""
+    v_shift_km_s = drs_rv_km_s if np.isfinite(drs_rv_km_s) else 0.0
+    w_rest = wave / (1.0 + v_shift_km_s / 299_792.458)
+
+    def _band_med(center_a: float, half_w: float) -> float:
+        m = (np.abs(w_rest - center_a) <= half_w) & np.isfinite(raw_flux)
+        return float(np.nanmedian(raw_flux[m])) if int(np.sum(m)) >= 3 else float("nan")
+
+    fk, fh = _band_med(3933.66, 0.55), _band_med(3968.47, 0.55)
+    fv, fr = _band_med(3901.07, 10.0), _band_med(4001.07, 10.0)
+    cahk_s = (
+        (fk + fh) / max(fv + fr, 1e-12)
+        if np.all(np.isfinite([fk, fh, fv, fr])) and (fv + fr) > 0
+        else float("nan")
+    )
+    hac, hal, har = _band_med(6562.81, 0.35), _band_med(6550.0, 5.0), _band_med(6575.0, 5.0)
+    halpha_idx = (
+        hac / max(0.5 * (hal + har), 1e-12)
+        if np.all(np.isfinite([hac, hal, har])) and (hal + har) > 0
+        else float("nan")
+    )
+    return cahk_s, halpha_idx
+
+
 def load_eso_harps_adp_fits(
     fits_path: Path | str,
     grid: LogLambdaGridSpec,
@@ -269,19 +296,6 @@ def load_eso_harps_adp_fits(
         ("HIERARCH ESO DRS CCF RVC", "HIERARCH ESO DRS CCF RV"),
         default=float("nan"),
     )
-    # Extract rest-frame Mount Wilson Ca II H&K S-index (3933.66/3968.47 A) & H-alpha (6562.81 A)
-    v_shift_km_s = drs_rv_km_s if np.isfinite(drs_rv_km_s) else 0.0
-    w_rest = wave / (1.0 + v_shift_km_s / 299_792.458)
-
-    def _band_med(center_a: float, half_w: float) -> float:
-        m = (np.abs(w_rest - center_a) <= half_w) & np.isfinite(raw_flux)
-        return float(np.nanmedian(raw_flux[m])) if int(np.sum(m)) >= 3 else float("nan")
-
-    fk, fh = _band_med(3933.66, 0.55), _band_med(3968.47, 0.55)
-    fv, fr = _band_med(3901.07, 10.0), _band_med(4001.07, 10.0)
-    cahk_s = (fk + fh) / max(fv + fr, 1e-12) if np.all(np.isfinite([fk, fh, fv, fr])) and (fv + fr) > 0 else float("nan")
-    hac, hal, har = _band_med(6562.81, 0.35), _band_med(6550.0, 5.0), _band_med(6575.0, 5.0)
-    halpha_idx = hac / max(0.5 * (hal + har), 1e-12) if np.all(np.isfinite([hac, hal, har])) and (hal + har) > 0 else float("nan")
     # Official HARPS DRS CCF RV (km/s -> m/s) stored for ground-truth cross-check ONLY
     drs_rv_km_s = _header_float(
         hdr0,
@@ -289,6 +303,7 @@ def load_eso_harps_adp_fits(
         default=float("nan"),
     )
     drs_rv_m_s = drs_rv_km_s * 1e3 if np.isfinite(drs_rv_km_s) else float("nan")
+    cahk_s, halpha_idx = _compute_activity_indices(wave, raw_flux, drs_rv_km_s)
 
     valid = np.isfinite(wave) & np.isfinite(raw_flux) & (wave > 0.0) & (raw_flux > -1e6)
     wave_v = wave[valid]
@@ -415,6 +430,7 @@ def load_eso_harps_adp_fits_multiorder(
         default=float("nan"),
     )
     drs_rv_m_s = drs_rv_km_s * 1e3 if np.isfinite(drs_rv_km_s) else float("nan")
+    cahk_s, halpha_idx = _compute_activity_indices(wave, raw_flux, drs_rv_km_s)
 
     valid = np.isfinite(wave) & np.isfinite(raw_flux) & (wave > 0.0) & (raw_flux > -1e6)
     wave_v = wave[valid]
