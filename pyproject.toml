@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "prism-rv"
+version = "0.9.5"
+description = "PRISM-RV: Physics-guided Radial-velocity Invariant Spectral Model for extreme-precision exoplanet spectroscopy"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.0",
+    "scipy>=1.13",
+    "torch>=2.2",
+    "astropy>=6.1",
+    "matplotlib>=3.9",
+    "requests>=2.32",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+solar = ["dace-query>=3.0"]
+
+[tool.setuptools.packages.find]
+include = ["prism_rv*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"
