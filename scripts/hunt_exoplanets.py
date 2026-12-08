@@ -51,8 +51,9 @@ from prism_rv.metrics import compute_gls_periodogram
 from prism_rv.model import BoundedMoELinearRV, PhysicsInvariantRVModel, V9_MOE_CLEAN_IDX
 from prism_rv.preprocess import (
     align_harps_fiber_offset as _align_harps_fiber_offset,
-    compute_template as _compute_template,
+    compute_two_pass_template as _compute_two_pass_template,
     load_clean_orders as _load_clean_orders,
+    select_clean_template_epochs as _select_clean_template_epochs,
 )
 
 NASA_EXOPLANET_TAP_URL = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
@@ -547,8 +548,9 @@ def main() -> None:
         print(f"\n[{idx}/{len(targets)}] Hunting {sid} ({flux.shape[0]} epochs, span={bjd[-1] - bjd[0]:.0f}d, {flux.shape[1]} orders)...", flush=True)
 
         min_k_inst = 0.5 if args.instrument == "ESPRESSO" else 1.8
+        clean_ep = _select_clean_template_epochs(flux, dq, order_snr=st.order_snr)
         # 1. SERVAL cross-check
-        tm = TemplateMatchingBaseline(st.grid).fit(flux, dq)
+        tm = TemplateMatchingBaseline(st.grid).fit(flux[clean_ep], dq[clean_ep])
         rv_tm, _ = tm.predict(flux, sig, dq)
         mid_o = min(7, flux.shape[1] - 1)
         res_tm = _vet_candidate(
@@ -556,9 +558,12 @@ def main() -> None:
             stellar_mass_msun=float(t.get("stellar_mass_msun", 1.0)), min_k_m_s=min_k_inst,
         )
 
-        # 2. Zero-shot PRISM-RV transfer
-        tpl_target = _compute_template(flux, dq).unsqueeze(0).to(device)
+        # 2. Zero-shot PRISM-RV transfer (2-pass shifted template over clean epochs)
+        tpl_target = _compute_two_pass_template(
+            flux, sig, dq, st.grid, epoch_mask=clean_ep, v0_init=rv_tm
+        ).unsqueeze(0).to(device)
         cahk_arr: np.ndarray | None = None
+        cahk_snr_arr: np.ndarray | None = None
         has_valid_cahk = False
         cahk_path = star_dir / "cahk_s_index.npy"
         if uses_cahk and cahk_path.exists():
@@ -566,6 +571,11 @@ def main() -> None:
             if loaded_cahk.size == flux.shape[0] and int(np.sum(np.isfinite(loaded_cahk) & (loaded_cahk > 0.0))) >= 3:
                 cahk_arr = loaded_cahk
                 has_valid_cahk = True
+        cahk_snr_path = star_dir / "cahk_snr.npy"
+        if has_valid_cahk and cahk_snr_path.exists():
+            loaded_snr = np.asarray(np.load(cahk_snr_path), dtype=np.float64).reshape(-1)
+            if loaded_snr.size == flux.shape[0] and int(np.sum(np.isfinite(loaded_snr) & (loaded_snr > 0.0))) >= 3:
+                cahk_snr_arr = loaded_snr
 
         if uses_cahk and not has_valid_cahk and fallback_moe is not None and fallback_f_scale is not None:
             active_moe, active_scale, active_cidx = fallback_moe, fallback_f_scale, fallback_clean_idx
@@ -582,11 +592,13 @@ def main() -> None:
             base_off = flux.shape[1] - 15
             c_idx_star = tuple(i if i < 9 else i + base_off for i in active_cidx)
             rv_ncm = active_moe.predict_star(
-                ext_star, active_scale, flux, sig, dq, ec, tpl_target, device, clean_idx=c_idx_star, cahk_s_index=cahk_arr
+                ext_star, active_scale, flux, sig, dq, ec, tpl_target, device,
+                clean_idx=c_idx_star, cahk_s_index=cahk_arr, cahk_snr=cahk_snr_arr, bjd=bjd,
             )
         else:
             rv_ncm = active_moe.predict_star(
-                extractor, active_scale, flux, sig, dq, ec, tpl_target, device, clean_idx=active_cidx, cahk_s_index=cahk_arr
+                extractor, active_scale, flux, sig, dq, ec, tpl_target, device,
+                clean_idx=active_cidx, cahk_s_index=cahk_arr, cahk_snr=cahk_snr_arr, bjd=bjd,
             )
         res_ncm = _vet_candidate(
             bjd, rv_ncm, flux[:, mid_o, :], dq[:, mid_o, :], st.grid,

@@ -9,21 +9,35 @@ import torch
 
 from prism_rv import (
     BoundedMoELinearRV,
+    CORALIE,
+    ESPRESSO,
     HARPS,
     HARPS_N_SOLAR,
     LogLambdaGridSpec,
     PRISMRVModel,
     PhysicsInvariantRVModel,
+    SpectrographDataset,
     TemplateMatchingBaseline,
     V9_MOE_CLEAN_IDX,
     chromatic_consistency,
+    compute_cahk_snr_gate,
     compute_relative_cahk,
+    fit_empirical_bayes_gain,
+    fit_multi_output_gp,
     fit_stage2_models,
     fourier_doppler_shift_1d,
+    fuse_multi_spectrograph_star,
+    multi_instrument_gls,
     nightly_bin_rv,
+    qp_gp_kernel_and_derivatives,
     split_half_phase_coherence,
 )
-from prism_rv.metrics import compute_gls_periodogram
+from prism_rv.metrics import compute_gls_periodogram, compute_window_function
+from prism_rv.preprocess import (
+    compute_template,
+    compute_two_pass_template,
+    select_clean_template_epochs,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -115,6 +129,53 @@ def test_prism_rv_v95_cahk_and_fallback() -> None:
     )
     assert float(np.max(np.abs(rv_sh - rv_with - dv_inj))) < 0.05
 
+    # Blue-order Ca II H&K SNR gate: high blue SNR preserves full signal; low blue SNR rolls off to optical-only
+    gate_none = compute_cahk_snr_gate(None, b)
+    assert np.all(gate_none == 1.0)
+    gate_vals = compute_cahk_snr_gate(np.array([np.nan, 0.0, 20.0, 50.0, 100.0, 250.0]), b)
+    assert gate_vals[0] == 0.0 and gate_vals[1] == 0.0
+    assert gate_vals[2] < 0.01 and abs(gate_vals[3] - 0.5) < 1e-5 and gate_vals[4] > 0.98 and gate_vals[5] > 0.999
+
+    rv_hi_blue = moe7.predict_star(
+        extractor, f_scale, flux_np, sig_np, dq_np, ec_np, tpl.unsqueeze(0), device,
+        clean_idx=clean_idx_4, cahk_s_index=cahk, cahk_snr=np.full(b, 250.0),
+    )
+    rv_lo_blue = moe7.predict_star(
+        extractor, f_scale, flux_np, sig_np, dq_np, ec_np, tpl.unsqueeze(0), device,
+        clean_idx=clean_idx_4, cahk_s_index=cahk, cahk_snr=np.full(b, 15.0),
+    )
+    assert np.allclose(rv_hi_blue, rv_with, atol=1e-3)
+    assert np.allclose(rv_lo_blue, rv_none, atol=5e-3)
+    rv_lo_sh = moe7.predict_star(
+        extractor, f_scale, flux_sh_np, sig_np, dq_np, ec_np, tpl.unsqueeze(0), device,
+        clean_idx=clean_idx_4, cahk_s_index=cahk, cahk_snr=np.full(b, 45.0),
+    )
+    rv_mid_blue = moe7.predict_star(
+        extractor, f_scale, flux_np, sig_np, dq_np, ec_np, tpl.unsqueeze(0), device,
+        clean_idx=clean_idx_4, cahk_s_index=cahk, cahk_snr=np.full(b, 45.0),
+    )
+    assert float(np.max(np.abs(rv_lo_sh - rv_mid_blue - dv_inj))) < 0.05
+
+    # Pre-/post-2015 fiber-upgrade segment centering preserves Doppler-gauge invariance
+    bjd_split = np.array([2456000.0, 2456100.0, 2456200.0, 2458000.0, 2458100.0, 2458200.0], dtype=np.float64)
+    rv_split = moe7.predict_star(
+        extractor, f_scale, flux_np, sig_np, dq_np, ec_np, tpl.unsqueeze(0), device,
+        clean_idx=clean_idx_4, cahk_s_index=cahk, bjd=bjd_split, min_fiber_segment_epochs=3,
+    )
+    rv_split_sh = moe7.predict_star(
+        extractor, f_scale, flux_sh_np, sig_np, dq_np, ec_np, tpl.unsqueeze(0), device,
+        clean_idx=clean_idx_4, cahk_s_index=cahk, bjd=bjd_split, min_fiber_segment_epochs=3,
+    )
+    assert float(np.max(np.abs(rv_split_sh - rv_split - dv_inj))) < 0.05
+
+    # Empirical-Bayes per-star gain shrinks toward 1.0 for large tau and scales cleanly for strong signal
+    rng = np.random.default_rng(7)
+    a_syn = rng.normal(0.0, 2.0, size=60)
+    v0_syn = 1.4 * a_syn + rng.normal(0.0, 0.3, size=60)
+    g_strong = fit_empirical_bayes_gain(v0_syn, a_syn, tau=10.0)
+    g_prior = fit_empirical_bayes_gain(v0_syn, a_syn, tau=1e9)
+    assert 1.25 < g_strong <= 1.5 and abs(g_prior - 1.0) < 1e-3
+
 
 def test_bundled_checkpoints_load_and_predict() -> None:
     ckpt_95 = REPO_ROOT / "checkpoints" / "prism_rv_v95_cahk.pt"
@@ -174,3 +235,169 @@ def test_stage2_gp_vetting_distinguishes_planet_from_activity() -> None:
 
     chrom = chromatic_consistency(t_n, y_n, y_n + rng.normal(0.0, 0.3, size=t_n.size), 37.0)
     assert 0.8 <= chrom["k_ratio_blue_over_red"] <= 1.25 and chrom["delta_phase_deg"] < 15.0
+
+
+def test_multi_spectrograph_fusion_and_offset_gls() -> None:
+    rng = np.random.default_rng(123)
+    # 1. Exact per-instrument offset marginalization in multi_instrument_gls
+    t_h = np.sort(rng.uniform(2455000.0, 2457000.0, size=35))
+    t_e = np.sort(rng.uniform(2458500.0, 2460000.0, size=25))
+    t_all = np.concatenate([t_h, t_e])
+    inst = np.array(["HARPS"] * t_h.size + ["ESPRESSO"] * t_e.size, dtype=object)
+    # Inject a 42.5 d, K=4.0 m/s planet plus a massive +450 m/s zero-point jump on ESPRESSO
+    rv_true = 4.0 * np.cos(2.0 * np.pi * (t_all - t_all[0]) / 42.5)
+    rv_obs = rv_true + np.where(inst == "ESPRESSO", 450.0, -120.0) + rng.normal(0.0, 0.4, size=t_all.size)
+    gls = multi_instrument_gls(t_all, rv_obs, inst, min_period_days=5.0, max_period_days=200.0, n_freqs=4000)
+    assert abs(gls["best_period_days"] - 42.5) < 0.2
+    assert abs(gls["k_hat_m_s"] - 4.0) < 0.3
+    assert gls["fap"] < 1e-8
+    assert abs((gls["offsets_m_s"]["ESPRESSO"] - gls["offsets_m_s"]["HARPS"]) - 570.0) < 1.0
+
+    # 2. End-to-end fuse_multi_spectrograph_star across HARPS + ESPRESSO (different grids, 0% planet absorption)
+    g_h = LogLambdaGridSpec.from_instrument(HARPS, num_pixels=1024)
+    g_e = LogLambdaGridSpec.from_instrument(ESPRESSO, num_pixels=1024)
+    assert CORALIE.resolving_power == 60_000.0 and ESPRESSO.resolving_power == 140_000.0
+    tpl_h = _synthetic_template(n_orders=4, length=1024)
+    tpl_e = _synthetic_template(n_orders=4, length=1024)
+    t1 = np.linspace(2456000.0, 2456100.0, 10)
+    t2 = np.linspace(2459000.0, 2459100.0, 8)
+    rv1 = 5.0 * np.sin(2.0 * np.pi * (t1 - t1[0]) / 19.0)
+    rv2 = 5.0 * np.sin(2.0 * np.pi * (t2 - t1[0]) / 19.0) + 12.0  # arbitrary +12 m/s ESPRESSO offset
+    f1 = fourier_doppler_shift_1d(tpl_h.unsqueeze(0).expand(t1.size, -1, -1), torch.from_numpy(rv1), g_h).numpy()
+    f2 = fourier_doppler_shift_1d(tpl_e.unsqueeze(0).expand(t2.size, -1, -1), torch.from_numpy(rv2), g_e).numpy()
+
+    ds_h = SpectrographDataset(
+        instrument="HARPS", grid=g_h, bjd=t1, flux=f1,
+        sigma_flux=np.full_like(f1, 0.005), dq_mask=np.ones_like(f1),
+        epoch_cond=np.array([[10.0, 2.6, 1.2, 180.0]] * t1.size, dtype=np.float32),
+        cahk_s_index=np.linspace(0.16, 0.19, t1.size),
+        cahk_snr=np.full(t1.size, 65.0),
+    )
+    ds_e = SpectrographDataset(
+        instrument="ESPRESSO", grid=g_e, bjd=t2, flux=f2,
+        sigma_flux=np.full_like(f2, 0.003), dq_mask=np.ones_like(f2),
+        epoch_cond=np.array([[-12.0, 2.1, 1.1, 260.0]] * t2.size, dtype=np.float32),
+        cahk_s_index=None,  # tests automatic fallback to optical-only v9-moe!
+    )
+    moe7 = PRISMRVModel(n_features=7, n_experts=3).eval()
+    moe6 = PRISMRVModel(n_features=6, n_experts=3).eval()
+    clean_4 = (0, 1, 2, 3, 40 - 11, 41 - 11)
+    fused = fuse_multi_spectrograph_star(
+        [ds_h, ds_e], moe7, torch.ones(1, 7), torch.device("cpu"),
+        clean_idx=clean_4, fallback_moe=moe6, fallback_f_scale=torch.ones(1, 6), fallback_clean_idx=clean_4,
+    )
+    assert fused.bjd.size == t1.size + t2.size
+    assert fused.per_instrument["HARPS"]["mode_used"] == "v9.5 (+CaHK)"
+    assert fused.per_instrument["ESPRESSO"]["mode_used"] == "v9-moe (fallback)"
+    g_fused = multi_instrument_gls(
+        fused.bjd, fused.rv_m_s, fused.instrument_labels, rv_err_m_s=fused.rv_err_m_s,
+        min_period_days=5.0, max_period_days=100.0, n_freqs=4000,
+    )
+    assert abs(g_fused["best_period_days"] - 19.0) < 0.2
+    assert abs(g_fused["k_hat_m_s"] - 5.0) < 0.2
+
+
+def test_multi_output_gp_recovers_planet_under_quadrature_activity() -> None:
+    # 1. Verify exact analytical QP-GP kernel derivatives against central finite differences
+    t_chk = np.linspace(0.0, 20.0, 12)
+    dt = t_chk[:, None] - t_chk[None, :]
+    k00, k01, k10, k11 = qp_gp_kernel_and_derivatives(dt, lengthscale=45.0, p_rot=25.0, gamma=1.8)
+    eps = 1e-5
+    kp, _, _, _ = qp_gp_kernel_and_derivatives(dt + eps, lengthscale=45.0, p_rot=25.0, gamma=1.8)
+    km, _, _, _ = qp_gp_kernel_and_derivatives(dt - eps, lengthscale=45.0, p_rot=25.0, gamma=1.8)
+    dk_fd = (kp - km) / (2.0 * eps)
+    d2k_fd = (kp - 2.0 * k00 + km) / (eps * eps)
+    assert np.allclose(k10, dk_fd, atol=1e-6)
+    assert np.allclose(k01, -dk_fd, atol=1e-6)
+    assert np.allclose(k11, -d2k_fd, atol=1e-4)
+
+    # 2. Synthetic multi-instrument star: strong G(t) + dG/dt(t) rotational spot activity + 11.4 d planet
+    rng = np.random.default_rng(77)
+    t = np.sort(rng.uniform(0.0, 180.0, size=60))
+    inst = np.where(t < 90.0, "HARPS", "ESPRESSO")
+    # Smooth rotational magnetic flux G(t) and its exact derivative dG/dt(t)
+    w_rot = 2.0 * np.pi / 26.0
+    env = np.exp(-0.5 * ((t - 90.0) / 80.0) ** 2)
+    G = env * np.sin(w_rot * t)
+    dG_dt = env * (w_rot * np.cos(w_rot * t) - ((t - 90.0) / (80.0 ** 2)) * np.sin(w_rot * t))
+
+    act_obs = 2.5 * G + np.where(inst == "ESPRESSO", 10.0, 0.0) + rng.normal(0.0, 0.25, size=t.size)
+    rv_planet = 3.5 * np.cos(2.0 * np.pi * t / 11.4)
+    v0_obs = (
+        3.0 * G + 12.0 * dG_dt + rv_planet
+        + np.where(inst == "ESPRESSO", 200.0, -50.0)
+        + rng.normal(0.0, 0.35, size=t.size)
+    )
+
+    res = fit_multi_output_gp(
+        t, v0_obs, act_obs,
+        rv_err_m_s=np.full(t.size, 0.35),
+        act_err_m_s=np.full(t.size, 0.25),
+        instrument_labels=inst,
+        candidate_period_days=11.4,
+        p_rot_grid_days=(26.0,),
+    )
+    pl = res["planet_plus_mogp"]
+    assert pl["delta_bic_vs_activity"] < -30.0
+    assert abs(pl["period_days"] - 11.4) < 0.2
+    assert abs(pl["k_m_s"] - 3.5) < 0.4
+    assert pl["resid_rms_m_s"] < 1.0
+
+
+def test_two_pass_template_and_epoch_outlier_masking() -> None:
+    grid = LogLambdaGridSpec.from_instrument(HARPS, wave_min_angstrom=5000.0, wave_max_angstrom=5050.0, num_pixels=4096)
+    x = np.linspace(-1.0, 1.0, grid.num_pixels)
+    # Build sharp HARPS-resolution multi-line stellar spectrum (~1.6 px sigma, ~3.8 px FWHM)
+    centers = np.linspace(-0.8, 0.8, 12)
+    tpl_true = np.ones(grid.num_pixels, dtype=np.float32)
+    for c in centers:
+        tpl_true -= 0.45 * np.exp(-0.5 * ((x - c) / 0.0008) ** 2).astype(np.float32)
+    tpl_true_2d = tpl_true[None, :]  # [1, L]
+
+    # Inject a large K = 4,000 m/s (~5.5 px) Keplerian signal across 16 epochs
+    n_ep = 16
+    phases = np.linspace(0.0, 2.0 * np.pi, n_ep, endpoint=False)
+    v_true = 4000.0 * np.sin(phases)
+    flux = fourier_doppler_shift_1d(
+        torch.from_numpy(tpl_true_2d).unsqueeze(0).expand(n_ep, -1, -1),
+        torch.from_numpy(v_true),
+        grid,
+    ).numpy()
+    sig = np.full_like(flux, 1e-3)
+    dq = np.ones_like(flux)
+
+    # Inject 3 corrupted/flare/low-SNR epochs
+    dq[0, :, :600] = 0.0
+    flux[1] += 0.35
+    snr = np.full(n_ep, 120.0)
+    snr[2] = 5.0
+
+    clean_mask = select_clean_template_epochs(flux, dq, order_snr=snr)
+    assert not clean_mask[0]
+    assert not clean_mask[1]
+    assert not clean_mask[2]
+    assert int(np.sum(clean_mask)) == n_ep - 3
+
+    tpl_1pass = compute_template(flux[clean_mask], dq[clean_mask]).numpy()
+    tpl_2pass = compute_two_pass_template(flux, sig, dq, grid, epoch_mask=clean_mask, max_shift_m_s=10000.0).numpy()
+    # 1-pass median smears out the line cores; 2-pass preserves the true 0.45 line depth
+    depth_1pass = float(np.max(1.0 - tpl_1pass[:, 256:-256]))
+    depth_2pass = float(np.max(1.0 - tpl_2pass[:, 256:-256]))
+    assert depth_1pass < 0.30
+    assert abs(depth_2pass - 0.45) < 0.03
+
+
+def test_gls_bootstrap_fap_and_window_function() -> None:
+    rng = np.random.default_rng(123)
+    t = np.sort(rng.uniform(0.0, 120.0, size=45))
+    y = 4.5 * np.sin(2.0 * np.pi * t / 17.3) + rng.normal(0.0, 0.4, size=t.size)
+    gls = compute_gls_periodogram(t, y, min_period_days=2.0, max_period_days=80.0, n_freqs=1000, n_bootstrap=100)
+    assert abs(gls["best_period_days"] - 17.3) < 0.3
+    assert gls["fap"] < 1e-5
+    assert "bootstrap_fap" in gls
+    assert gls["bootstrap_fap"] <= 1.0 / 101.0 + 1e-9
+
+    win = compute_window_function(t, min_period_days=2.0, max_period_days=80.0, n_freqs=1000)
+    assert win["window_power"].shape == gls["power"].shape
+    assert 0.0 <= float(np.min(win["window_power"]))
+    assert float(np.max(win["window_power"])) <= 1.0 + 1e-9

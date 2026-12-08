@@ -213,6 +213,56 @@ def _header_float(hdr: Any, keys: tuple[str, ...], default: float) -> float:
     return float(default)
 
 
+def _compute_cahk_snr(
+    wave: np.ndarray,
+    raw_flux: np.ndarray,
+    raw_err: np.ndarray | None,
+    drs_rv_km_s: float,
+    hdr0: Any | None = None,
+) -> float:
+    """Estimate blue-order Ca II H&K continuum SNR around ``3900-4000 A``.
+
+    Priority:
+      1. Direct ``median(flux / err)`` in the Mount Wilson V/R continuum bands
+         (exact when the FITS table provides finite positive ``ERR``, e.g. ESPRESSO).
+      2. Official blue-order DRS header keywords (``ESO DRS SPE EXT SN4/5/6`` or
+         ``ESO QC ORDER5 SNR`` on HARPS / HARPS-N).
+      3. Photon-noise fallback ``sqrt(median(flux))`` in the V/R continuum bands.
+    """
+    v_shift_km_s = drs_rv_km_s if np.isfinite(drs_rv_km_s) else 0.0
+    w_rest = wave / (1.0 + v_shift_km_s / 299_792.458)
+    m_vr = ((np.abs(w_rest - 3901.07) <= 10.0) | (np.abs(w_rest - 4001.07) <= 10.0)) & np.isfinite(raw_flux) & (raw_flux > 0.0)
+    if raw_err is not None:
+        m_err = m_vr & np.isfinite(raw_err) & (raw_err > 0.0)
+        if int(np.sum(m_err)) >= 10:
+            val = float(np.nanmedian(raw_flux[m_err] / raw_err[m_err]))
+            if np.isfinite(val) and val > 0.0:
+                return val
+    if hdr0 is not None:
+        hdr_vals = []
+        for k in (
+            "HIERARCH ESO DRS SPE EXT SN4",
+            "HIERARCH ESO DRS SPE EXT SN5",
+            "HIERARCH ESO DRS SPE EXT SN6",
+            "HIERARCH ESO QC ORDER5 SNR",
+            "HIERARCH ESO QC ORDER6 SNR",
+        ):
+            if k in hdr0 and hdr0[k] is not None:
+                try:
+                    v = float(hdr0[k])
+                    if np.isfinite(v) and v > 0.0:
+                        hdr_vals.append(v)
+                except (TypeError, ValueError):
+                    continue
+        if hdr_vals:
+            return float(np.median(hdr_vals))
+    if int(np.sum(m_vr)) >= 10:
+        med_f = float(np.nanmedian(raw_flux[m_vr]))
+        if np.isfinite(med_f) and med_f > 0.0:
+            return float(np.sqrt(med_f))
+    return float("nan")
+
+
 def _compute_activity_indices(
     wave: np.ndarray, raw_flux: np.ndarray, drs_rv_km_s: float
 ) -> tuple[float, float]:
@@ -304,6 +354,7 @@ def load_eso_harps_adp_fits(
     )
     drs_rv_m_s = drs_rv_km_s * 1e3 if np.isfinite(drs_rv_km_s) else float("nan")
     cahk_s, halpha_idx = _compute_activity_indices(wave, raw_flux, drs_rv_km_s)
+    cahk_snr = _compute_cahk_snr(wave, raw_flux, raw_err if e_col is not None else None, drs_rv_km_s, hdr0=hdr0)
 
     valid = np.isfinite(wave) & np.isfinite(raw_flux) & (wave > 0.0) & (raw_flux > -1e6)
     wave_v = wave[valid]
@@ -356,6 +407,7 @@ def load_eso_harps_adp_fits(
         "order_snr": snr,
         "drs_rv_m_s": drs_rv_m_s,
         "cahk_s_index": cahk_s,
+        "cahk_snr": cahk_snr,
         "halpha_index": halpha_idx,
     }
 
@@ -431,6 +483,7 @@ def load_eso_harps_adp_fits_multiorder(
     )
     drs_rv_m_s = drs_rv_km_s * 1e3 if np.isfinite(drs_rv_km_s) else float("nan")
     cahk_s, halpha_idx = _compute_activity_indices(wave, raw_flux, drs_rv_km_s)
+    cahk_snr = _compute_cahk_snr(wave, raw_flux, raw_err if e_col is not None else None, drs_rv_km_s, hdr0=hdr0)
 
     valid = np.isfinite(wave) & np.isfinite(raw_flux) & (wave > 0.0) & (raw_flux > -1e6)
     wave_v = wave[valid]
@@ -500,6 +553,7 @@ def load_eso_harps_adp_fits_multiorder(
         "order_snr": snr,
         "drs_rv_m_s": drs_rv_m_s,
         "cahk_s_index": cahk_s,
+        "cahk_snr": cahk_snr,
         "halpha_index": halpha_idx,
     }
 
@@ -559,6 +613,8 @@ def stage_eso_harps_star(
     if all("cahk_s_index" in r for r in records):
         np.save(star_dir / "cahk_s_index.npy", np.array([r["cahk_s_index"] for r in records], dtype=np.float64))
         np.save(star_dir / "halpha_index.npy", np.array([r["halpha_index"] for r in records], dtype=np.float64))
+    if all("cahk_snr" in r for r in records):
+        np.save(star_dir / "cahk_snr.npy", np.array([r["cahk_snr"] for r in records], dtype=np.float64))
     meta = {
         **asdict(target),
         "num_epochs": len(records),

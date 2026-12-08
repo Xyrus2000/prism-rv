@@ -144,6 +144,24 @@ HARPS = InstrumentSpec(
     num_orders=72,
 )
 
+ESPRESSO = InstrumentSpec(
+    name="ESPRESSO",
+    resolving_power=140_000.0,
+    delta_v_km_s=0.50,
+    wave_min_angstrom=3800.0,
+    wave_max_angstrom=7880.0,
+    num_orders=170,
+)
+
+CORALIE = InstrumentSpec(
+    name="CORALIE",
+    resolving_power=60_000.0,
+    delta_v_km_s=1.50,
+    wave_min_angstrom=3900.0,
+    wave_max_angstrom=6800.0,
+    num_orders=70,
+)
+
 EXPRES = InstrumentSpec(
     name="EXPRES",
     resolving_power=137_500.0,
@@ -163,7 +181,7 @@ NEID = InstrumentSpec(
 )
 
 INSTRUMENT_REGISTRY: dict[str, InstrumentSpec] = {
-    spec.name: spec for spec in (HARPS_N_SOLAR, HARPS, EXPRES, NEID)
+    spec.name: spec for spec in (HARPS_N_SOLAR, HARPS, ESPRESSO, CORALIE, EXPRES, NEID)
 }
 
 

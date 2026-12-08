@@ -25,7 +25,6 @@ def main() -> None:
     bench = json.loads((REPO_ROOT / "checkpoints" / "benchmark_summary.json").read_text(encoding="utf-8"))
     v9 = bench["v9_moe"]
     v95 = bench["v95_cahk"]
-    v8 = bench["v8_xgb"]
     ckpt = torch.load(REPO_ROOT / "checkpoints" / "prism_rv_v95_cahk.pt", map_location="cpu", weights_only=True)
     moe = BoundedMoELinearRV(n_features=7, n_experts=3)
     moe.load_state_dict(ckpt["moe"])
@@ -38,16 +37,14 @@ def main() -> None:
     ax = axes[0, 0]
     models_a = [
         "SERVAL\n(15 ord)",
-        "Causal Pyr\n(1.35M)",
         "Geneva CCF\n(69 ord)",
         "v7-pure\n(7p lin)",
-        "v8-xgb\n(30 trees)",
         "v9-moe\n(21p)",
         "v9.5 +CaHK\n(24p MoE)",
         "v6.5 Solar*\n(46p tuned)",
     ]
-    vals_a = [2.567, 2.566, 2.548, 2.507, v8["generalized_solar"]["test"], v9["solar"]["test"], v95["solar"]["test"], 1.950]
-    cols_a = ["#888888", "#b07aa1", "#4e79a7", "#76b7b2", "#f28e2b", "#e15759", "#d62728", "#2ca02c"]
+    vals_a = [2.567, 2.548, 2.507, v9["solar"]["test"], v95["solar"]["test"], 1.950]
+    cols_a = ["#888888", "#4e79a7", "#76b7b2", "#e15759", "#d62728", "#2ca02c"]
     bars = ax.bar(models_a, vals_a, color=cols_a, edgecolor="#333333", linewidth=0.6)
     ax.axhline(2.567, color="#888888", ls="--", lw=0.8, alpha=0.7)
     ax.axhline(2.548, color="#4e79a7", ls=":", lw=0.9, alpha=0.8)
@@ -79,21 +76,21 @@ def main() -> None:
     # === Panel C: 6 100%-Unseen Real HARPS Exoplanet Hosts ===
     ax = axes[1, 0]
     h_v9 = {r["star_id"]: r for r in v9["hosts"]["details"]}
-    h_v8 = {r["star_id"]: r for r in v8["generalized_hosts"]["details"]}
+    h_v95 = {r["star_id"]: r for r in v95["hosts"]["details"]}
     h_order = ["HD_10180", "HD_69830", "HD_40307", "HD_157172", "HD114853", "HD38858"]
     h_labels = ["HD 10180", "HD 69830", "HD 40307", "HD 157172", "HD 114853", "HD 38858"]
     x = np.arange(len(h_order))
     w = 0.26
     s_vals = [h_v9[k]["serval_resid"] for k in h_order]
-    x_vals = [h_v8[k]["xgb_resid"] for k in h_order]
     m_vals = [h_v9[k]["v9_resid"] for k in h_order]
+    m95_vals = [h_v95[k]["v95_resid"] for k in h_order]
     ax.bar(x - w, s_vals, width=w, color="#999999", label="SERVAL")
-    ax.bar(x, x_vals, width=w, color="#f28e2b", label="XGBoost v8-xgb")
-    ax.bar(x + w, m_vals, width=w, color="#d62728", label="PRISM-RV v9-moe (21p)")
+    ax.bar(x, m_vals, width=w, color="#e15759", label="PRISM-RV v9-moe (21p)")
+    ax.bar(x + w, m95_vals, width=w, color="#d62728", label="PRISM-RV v9.5 (+Ca II H&K, 24p)")
     ax.set_xticks(x)
     ax.set_xticklabels(h_labels, fontsize=8.2)
     ax.set_ylabel("Post-Planet Residual RMS [m/s]")
-    ax.set_title("C. 6 Unseen Real HARPS Exoplanet Hosts (5/6 Wins)")
+    ax.set_title("C. 6 Unseen Real HARPS Exoplanet Hosts (vs. SERVAL)")
     ax.legend(fontsize=8)
     ax.grid(axis="y", alpha=0.25)
 

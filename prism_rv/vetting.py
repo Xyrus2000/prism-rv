@@ -282,3 +282,274 @@ def fit_stage2_models(
         },
         "delta_bic_keplerian_vs_gp": bic_kep - bic_gp,
     }
+
+
+def qp_gp_kernel_and_derivatives(
+    dt: np.ndarray,
+    lengthscale: float,
+    p_rot: float,
+    gamma: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Exact unit-amplitude Quasi-Periodic kernel and its time derivatives ``(k00, k01, k10, k11)``.
+
+    For ``r = t_i - t_j``:
+      - ``k00 = Cov(G(t_i), G(t_j)) = k(r)``
+      - ``k01 = Cov(G(t_i), dG/dt(t_j)) = -dk/dr``
+      - ``k10 = Cov(dG/dt(t_i), G(t_j)) = +dk/dr = -k01``
+      - ``k11 = Cov(dG/dt(t_i), dG/dt(t_j)) = -d^2k/dr^2``
+    """
+    lam = max(float(lengthscale), 1.0)
+    pr = max(float(p_rot), 1.0)
+    gam = max(float(gamma), 1e-4)
+    inv_l2 = 1.0 / (lam * lam)
+    w = np.pi / pr
+
+    k00 = np.exp(-0.5 * (dt * dt) * inv_l2 - gam * np.sin(w * dt) ** 2)
+    g = -dt * inv_l2 - gam * w * np.sin(2.0 * w * dt)
+    gp = -inv_l2 - 2.0 * gam * (w * w) * np.cos(2.0 * w * dt)
+
+    k10 = k00 * g
+    k01 = -k10
+    k11 = -k00 * (g * g + gp)
+    return k00, k01, k10, k11
+
+
+def _mogp_profile_eval(
+    t_rel: np.ndarray,
+    dt: np.ndarray,
+    y_joint: np.ndarray,
+    err_v: np.ndarray,
+    err_a: np.ndarray,
+    H: np.ndarray,
+    params: np.ndarray,
+) -> tuple[float, np.ndarray | None, np.ndarray | None, np.ndarray | None]:
+    """Evaluate exact profile log-likelihood and GLS mean coefficients for the 2-output QP-GP."""
+    v_c, v_r, log_lc, log_lam, log_pr, log_gam, log_jv, log_ja = [float(x) for x in params]
+    if not (
+        -50.0 <= v_c <= 50.0
+        and -150.0 <= v_r <= 150.0
+        and -5.0 <= log_lc <= 5.0
+        and np.log(4.0) <= log_lam <= np.log(800.0)
+        and np.log(3.0) <= log_pr <= np.log(200.0)
+        and -3.0 <= log_gam <= 3.0
+        and -4.0 <= log_jv <= 4.0
+        and -4.0 <= log_ja <= 4.0
+    ):
+        return -1e12, None, None, None
+
+    l_c = float(np.exp(log_lc))
+    lam = float(np.exp(log_lam))
+    pr = float(np.exp(log_pr))
+    gam = float(np.exp(log_gam))
+    jv = float(np.exp(log_jv))
+    ja = float(np.exp(log_ja))
+
+    n = t_rel.size
+    k00, k01, k10, k11 = qp_gp_kernel_and_derivatives(dt, lam, pr, gam)
+    # Note: for stationary kernels k01 + k10 == 0 identically on K_vv!
+    K_vv_sig = (v_c * v_c) * k00 + (v_r * v_r) * k11
+    K_va = (v_c * l_c) * k00 + (v_r * l_c) * k10
+    K_aa_sig = (l_c * l_c) * k00
+
+    K = np.empty((2 * n, 2 * n), dtype=np.float64)
+    K[:n, :n] = K_vv_sig
+    K[:n, n:] = K_va
+    K[n:, :n] = K_va.T
+    K[n:, n:] = K_aa_sig
+    K[np.arange(n), np.arange(n)] += err_v * err_v + jv * jv + 1e-6
+    K[np.arange(n, 2 * n), np.arange(n, 2 * n)] += err_a * err_a + ja * ja + 1e-6
+
+    try:
+        c_fac = cho_factor(K, lower=True, check_finite=False)
+    except np.linalg.LinAlgError:
+        return -1e12, None, None, None
+
+    # Exact GLS profiling over linear mean parameters H (offsets + optional Keplerian [A, B])
+    Kinv_H = cho_solve(c_fac, H, check_finite=False)
+    Kinv_y = cho_solve(c_fac, y_joint, check_finite=False)
+    Ht_Kinv_H = H.T @ Kinv_H
+    Ht_Kinv_H[np.diag_indices_from(Ht_Kinv_H)] += 1e-9
+    try:
+        beta = np.linalg.solve(Ht_Kinv_H, H.T @ Kinv_y)
+    except np.linalg.LinAlgError:
+        return -1e12, None, None, None
+
+    resid = y_joint - H @ beta
+    alpha = cho_solve(c_fac, resid, check_finite=False)
+    logdet = 2.0 * float(np.sum(np.log(np.diag(c_fac[0]))))
+    ll = -0.5 * (float(resid @ alpha) + logdet + (2 * n) * np.log(2.0 * np.pi))
+    if not np.isfinite(ll):
+        return -1e12, None, None, None
+
+    # Exact posterior conditional mean of stellar activity RV: E[V_c G + V_r dG/dt | v0, a]
+    K_act_obs = np.concatenate([K_vv_sig, K_va], axis=1)  # [N, 2N]
+    rv_act_post = K_act_obs @ alpha
+    # Strictly planet-blind conditional mean given ONLY the activity proxy a(t): K_va K_aa^{-1} r_a
+    K_aa = K[n:, n:]
+    try:
+        c_aa = cho_factor(K_aa, lower=True, check_finite=False)
+        rv_act_blind = K_va @ cho_solve(c_aa, resid[n:], check_finite=False)
+    except np.linalg.LinAlgError:
+        rv_act_blind = np.zeros(n, dtype=np.float64)
+    return ll, beta, rv_act_post, rv_act_blind
+
+
+def fit_multi_output_gp(
+    bjd: np.ndarray,
+    v0_m_s: np.ndarray,
+    dv_act_m_s: np.ndarray,
+    *,
+    rv_err_m_s: np.ndarray | None = None,
+    act_err_m_s: np.ndarray | None = None,
+    instrument_labels: np.ndarray | None = None,
+    candidate_period_days: float | None = None,
+    p_rot_grid_days: tuple[float, ...] = (15.0, 25.0, 40.0),
+) -> dict[str, Any]:
+    """Option 3: Joint 2-output Quasi-Periodic GP (Rajpaul et al. 2015) on ``[v0(t), dv_act(t)]``.
+
+    Models both the in-phase convective-blueshift term ``V_c G(t)`` and the 90-degree
+    phase-shifted rotational starspot term ``V_r dG/dt(t)`` by coupling ``v0(t)`` with
+    ``PRISM-RV``'s strictly planet-blind activity proxy ``dv_act(t) = L_c G(t)``.
+
+    Supports multi-spectrograph inputs via ``instrument_labels`` (exact per-instrument
+    offset marginalization on both ``v0`` and ``dv_act``). When ``candidate_period_days``
+    is provided, also fits a joint Planet + Multi-Output GP model and returns ``delta_bic_vs_activity``.
+    """
+    t = np.asarray(bjd, dtype=np.float64).reshape(-1)
+    v0 = np.asarray(v0_m_s, dtype=np.float64).reshape(-1)
+    act = np.asarray(dv_act_m_s, dtype=np.float64).reshape(-1)
+    n = int(t.size)
+    if n < 8 or v0.size != n or act.size != n:
+        raise ValueError(f"fit_multi_output_gp requires matching arrays with N >= 8, got N={n}")
+
+    t_rel = t - float(t[0])
+    dt = t_rel[:, None] - t_rel[None, :]
+    if instrument_labels is None:
+        labels = np.full(n, "INST0", dtype=object)
+    else:
+        labels = np.asarray(instrument_labels).reshape(-1)
+    uniq_insts, inv = np.unique(labels, return_inverse=True)
+    m_inst = int(uniq_insts.size)
+
+    # Compute within-instrument scatter (unaffected by arbitrary cross-instrument RV offsets!)
+    v0_w = v0.copy()
+    act_w = act.copy()
+    for m_i in range(m_inst):
+        sel = inv == m_i
+        v0_w[sel] -= float(np.median(v0_w[sel]))
+        act_w[sel] -= float(np.median(act_w[sel]))
+    v_std = float(np.clip(np.std(v0_w), 0.5, 25.0))
+    act_std = float(np.clip(np.std(act_w), 0.2, 25.0))
+    err_v = np.asarray(rv_err_m_s, dtype=np.float64).reshape(-1) if rv_err_m_s is not None else np.full(n, 0.5)
+    err_a = np.asarray(act_err_m_s, dtype=np.float64).reshape(-1) if act_err_m_s is not None else np.full(n, max(0.15 * act_std, 0.1))
+
+    # Offset design matrix for both v0 (top N rows) and act (bottom N rows): [2N, 2*M]
+    D = np.zeros((n, m_inst), dtype=np.float64)
+    D[np.arange(n), inv] = 1.0
+    H_null = np.zeros((2 * n, 2 * m_inst), dtype=np.float64)
+    H_null[:n, :m_inst] = D
+    H_null[n:, m_inst:] = D
+    y_joint = np.concatenate([v0, act])
+
+    def _bic(logl: float, k: int) -> float:
+        return float(k * np.log(max(2 * n, 2)) - 2.0 * logl)
+
+    # 1. Activity-only Multi-Output GP: 8 GP hyperparams + 2*M offsets
+    best_act = (-1e12, None, None, None, None)
+    for pr_init in p_rot_grid_days:
+        x0 = np.array([
+            0.8 * v_std,
+            0.5 * v_std,
+            np.log(max(act_std, 0.2)),
+            np.log(max(2.0 * pr_init, 30.0)),
+            np.log(pr_init),
+            np.log(1.5),
+            np.log(max(0.4 * v_std, 0.3)),
+            np.log(max(0.3 * act_std, 0.15)),
+        ], dtype=np.float64)
+        res = minimize(
+            lambda p: -_mogp_profile_eval(t_rel, dt, y_joint, err_v, err_a, H_null, p)[0],
+            x0=x0,
+            method="Nelder-Mead",
+            options={"maxiter": 600},
+        )
+        ll, beta, rv_act_p, rv_act_b = _mogp_profile_eval(t_rel, dt, y_joint, err_v, err_a, H_null, res.x)
+        if ll > best_act[0]:
+            best_act = (ll, res.x.copy(), beta, rv_act_p, rv_act_b)
+
+    ll_act, x_act, beta_act, rv_act_post, rv_act_blind = best_act
+    assert x_act is not None and beta_act is not None and rv_act_post is not None and rv_act_blind is not None
+    v0_off_act = D @ beta_act[:m_inst]
+    rv_clean_act = (v0 - v0_off_act) - rv_act_post
+    rv_clean_blind = (v0 - v0_off_act) - rv_act_blind
+    bic_act = _bic(ll_act, 8 + 2 * m_inst)
+
+    out: dict[str, Any] = {
+        "n_epochs": n,
+        "n_instruments": m_inst,
+        "activity_only": {
+            "logL": float(ll_act),
+            "bic": float(bic_act),
+            "v_c_m_s": float(x_act[0]),
+            "v_r_m_s_day": float(x_act[1]),
+            "l_c_m_s": float(np.exp(x_act[2])),
+            "lengthscale_days": float(np.exp(x_act[3])),
+            "p_rot_days": float(np.exp(x_act[4])),
+            "gamma": float(np.exp(x_act[5])),
+            "jitter_rv_m_s": float(np.exp(x_act[6])),
+            "jitter_act_m_s": float(np.exp(x_act[7])),
+            "rv_activity_pred_m_s": rv_act_post,
+            "rv_clean_m_s": rv_clean_act,
+            "resid_rms_m_s": float(np.std(rv_clean_act)),
+            "rv_activity_blind_m_s": rv_act_blind,
+            "rv_clean_blind_m_s": rv_clean_blind,
+            "blind_resid_rms_m_s": float(np.std(rv_clean_blind)),
+        },
+    }
+
+    # 2. Optional Joint Planet + Multi-Output GP (Keplerian [A, B] ONLY on v0, zero on act!)
+    if candidate_period_days is not None:
+        p0 = float(candidate_period_days)
+        p_lo, p_hi = max(1.5, 0.94 * p0), 1.06 * p0
+
+        def _H_planet(per: float) -> np.ndarray:
+            phi = 2.0 * np.pi * t_rel / per
+            H = np.zeros((2 * n, 2 * m_inst + 2), dtype=np.float64)
+            H[:, : 2 * m_inst] = H_null
+            H[:n, 2 * m_inst] = np.cos(phi)
+            H[:n, 2 * m_inst + 1] = np.sin(phi)
+            return H
+
+        def _joint_nll(p_all: np.ndarray) -> float:
+            per = float(p_all[0])
+            if not (p_lo <= per <= p_hi):
+                return 1e12
+            return -_mogp_profile_eval(t_rel, dt, y_joint, err_v, err_a, _H_planet(per), p_all[1:])[0]
+
+        x0_j = np.concatenate([[p0], x_act])
+        res_j = minimize(_joint_nll, x0=x0_j, method="Nelder-Mead", options={"maxiter": 800})
+        p_fit = float(res_j.x[0])
+        H_j = _H_planet(p_fit)
+        ll_j, beta_j, rv_act_j, _ = _mogp_profile_eval(t_rel, dt, y_joint, err_v, err_a, H_j, res_j.x[1:])
+        assert beta_j is not None and rv_act_j is not None
+        k_fit = float(np.hypot(beta_j[2 * m_inst], beta_j[2 * m_inst + 1]))
+        v0_off_j = D @ beta_j[:m_inst]
+        kep_j = H_j[:n, 2 * m_inst :] @ beta_j[2 * m_inst :]
+        rv_clean_j = (v0 - v0_off_j) - rv_act_j
+        resid_j = rv_clean_j - kep_j
+        bic_j = _bic(ll_j, 8 + 2 * m_inst + 3)
+        out["planet_plus_mogp"] = {
+            "logL": float(ll_j),
+            "bic": float(bic_j),
+            "period_days": p_fit,
+            "k_m_s": k_fit,
+            "v_c_m_s": float(res_j.x[1]),
+            "v_r_m_s_day": float(res_j.x[2]),
+            "p_rot_days": float(np.exp(res_j.x[5])),
+            "rv_activity_pred_m_s": rv_act_j,
+            "rv_clean_m_s": rv_clean_j,
+            "resid_rms_m_s": float(np.std(resid_j)),
+            "delta_bic_vs_activity": float(bic_j - bic_act),
+        }
+
+    return out

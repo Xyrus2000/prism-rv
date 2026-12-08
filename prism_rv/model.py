@@ -388,8 +388,47 @@ class PhysicsInvariantRVModel(nn.Module):
 V9_MOE_CLEAN_IDX: tuple[int, ...] = (0, 1, 2, 3, 40, 41)
 
 
-def compute_relative_cahk(s_arr: np.ndarray | None, n_epochs: int, ref_idx: np.ndarray | None = None) -> np.ndarray:
+def compute_cahk_snr_gate(
+    cahk_snr: np.ndarray | None,
+    n_epochs: int,
+    *,
+    snr_ref: float = 50.0,
+    slope: float = 6.0,
+) -> np.ndarray:
+    """Monotonic blue-order Wiener gate ``sigmoid(slope * ln(cahk_snr / snr_ref))`` in ``[0, 1]``.
+
+    Returns ones if ``cahk_snr`` is ``None`` (backward-compatible ungated behavior), and
+    zeros on epochs with missing or non-positive blue-order SNR so noisy far-blue
+    ``3933/3968 A`` exposures smoothly fall back toward the optical-only moments.
+    """
+    if cahk_snr is None:
+        return np.ones((int(n_epochs),), dtype=np.float32)
+    arr = np.asarray(cahk_snr, dtype=np.float64).reshape(-1)
+    if arr.size != int(n_epochs):
+        return np.ones((int(n_epochs),), dtype=np.float32)
+    ref = max(float(snr_ref), 1e-3)
+    k = max(float(slope), 0.0)
+    valid = np.isfinite(arr) & (arr > 0.0)
+    log_ratio = np.where(valid, np.log(np.maximum(arr, 1e-6) / ref), -50.0)
+    z = np.clip(k * log_ratio, -50.0, 50.0)
+    gate = np.where(valid, 1.0 / (1.0 + np.exp(-z)), 0.0)
+    return gate.astype(np.float32)
+
+
+def compute_relative_cahk(
+    s_arr: np.ndarray | None,
+    n_epochs: int,
+    ref_idx: np.ndarray | None = None,
+    *,
+    cahk_snr: np.ndarray | None = None,
+    cahk_snr_ref: float = 50.0,
+    cahk_snr_slope: float = 6.0,
+) -> np.ndarray:
     """Instrument-independent fractional Ca II H&K S-index variation: ``(S - S_med) / S_med``.
+
+    When ``cahk_snr`` (blue-order SNR around ``3900-4000 A``) is provided, the fractional
+    S-index is modulated by ``compute_cahk_snr_gate`` so low-blue-SNR epochs smoothly roll
+    off while high-SNR solar-type epochs (``CaSN >= 60``) retain full leverage.
 
     Returns zeros if ``s_arr`` is missing, mismatched in length, or has fewer than 3
     finite positive measurements.
@@ -405,7 +444,55 @@ def compute_relative_cahk(s_arr: np.ndarray | None, n_epochs: int, ref_idx: np.n
         return np.zeros((int(n_epochs),), dtype=np.float32)
     med = float(np.median(fin))
     rel = np.where(np.isfinite(arr) & (arr > 0.0), (arr - med) / max(med, 1e-6), 0.0)
-    return np.clip(rel, -1.0, 1.0).astype(np.float32)
+    rel = np.clip(rel, -1.0, 1.0)
+    if cahk_snr is not None:
+        gate = compute_cahk_snr_gate(cahk_snr, int(n_epochs), snr_ref=cahk_snr_ref, slope=cahk_snr_slope)
+        rel = rel * gate.astype(np.float64)
+    return rel.astype(np.float32)
+
+
+def fit_empirical_bayes_gain(
+    v0_m_s: np.ndarray,
+    dv_act_m_s: np.ndarray,
+    *,
+    bjd: np.ndarray | None = None,
+    tau: float = 50.0,
+    clip_range: tuple[float, float] = (0.0, 1.5),
+    fiber_upgrade_bjd: float = 2457170.0,
+) -> float:
+    """1-parameter Empirical-Bayes per-star amplitude calibration ``gamma_star``.
+
+    Computes the posterior mean of ``gamma`` under a Gaussian prior centered at the
+    zero-shot prediction ``gamma_0 = 1.0`` with shrinkage strength ``tau`` (in ``(m/s)^2``):
+
+        ``gamma_star = clip((<a_c, v0_c> + tau * 1.0) / (<a_c, a_c> + tau), lo, hi)``
+
+    where ``a_c`` is the centered planet-blind activity prediction and ``v0_c`` is the
+    5-sigma-clipped (and optionally fiber-aligned) Doppler velocity.
+    """
+    v0 = np.asarray(v0_m_s, dtype=np.float64).reshape(-1)
+    a = np.asarray(dv_act_m_s, dtype=np.float64).reshape(-1)
+    if v0.size != a.size or v0.size < 6:
+        return 1.0
+    if bjd is not None:
+        b = np.asarray(bjd, dtype=np.float64).reshape(-1)
+        if b.size == v0.size:
+            pre = b < float(fiber_upgrade_bjd)
+            post = ~pre
+            if int(np.sum(pre)) >= 2 and int(np.sum(post)) >= 2:
+                v0 = v0.copy()
+                v0[post] = v0[post] - (float(np.median(v0[post])) - float(np.median(v0[pre])))
+    v0_c = v0 - float(np.median(v0))
+    a_c = a - float(np.median(a))
+    mad = max(1.4826 * float(np.median(np.abs(v0_c))), 0.5)
+    m = np.isfinite(v0_c) & np.isfinite(a_c) & (np.abs(v0_c) <= 5.0 * mad)
+    if int(np.sum(m)) < 6:
+        return 1.0
+    t_val = max(float(tau), 1e-6)
+    num = float(np.dot(a_c[m], v0_c[m])) + t_val
+    den = float(np.dot(a_c[m], a_c[m])) + t_val
+    lo, hi = float(clip_range[0]), float(clip_range[1])
+    return float(np.clip(num / max(den, 1e-6), lo, hi))
 
 
 class BoundedMoELinearRV(nn.Module):
@@ -458,8 +545,22 @@ class BoundedMoELinearRV(nn.Module):
         *,
         clean_idx: tuple[int, ...] | list[int] = V9_MOE_CLEAN_IDX,
         cahk_s_index: np.ndarray | None = None,
+        cahk_snr: np.ndarray | None = None,
+        cahk_snr_ref: float = 50.0,
+        cahk_snr_slope: float = 6.0,
+        bjd: np.ndarray | None = None,
+        fiber_upgrade_bjd: float | None = 2457170.0,
+        min_fiber_segment_epochs: int = 8,
+        eb_gain_tau: float | None = None,
     ) -> np.ndarray:
-        """Zero-shot RV prediction for one star (100% Doppler-gauge and v_sys invariant)."""
+        """Zero-shot RV prediction for one star (100% Doppler-gauge and v_sys invariant).
+
+        When ``bjd`` and ``fiber_upgrade_bjd`` are provided and both pre- and post-upgrade
+        segments contain at least ``min_fiber_segment_epochs`` observations, the 6 optical
+        line-shape moments are median-centered separately on each segment so instrumental
+        LSF/PSF discontinuities (e.g. the May 2015 HARPS fiber upgrade) do not leak into
+        ``fwhm_mean`` or ``bis_mean``.
+        """
         extractor.eval()
         self.eval()
         extractor.stellar_template.copy_(tpl)
@@ -475,10 +576,32 @@ class BoundedMoELinearRV(nn.Module):
             f_chunks.append(f_b[:, list(clean_idx)])
         v0_all = torch.cat(v0_chunks, dim=0)
         f6 = torch.cat(f_chunks, dim=0)
-        med6 = torch.median(f6, dim=0, keepdim=True).values
-        f6_c = torch.clamp(f6 - med6, -10.0, 10.0)
+
+        use_split_center = False
+        if bjd is not None and fiber_upgrade_bjd is not None:
+            bjd_arr = np.asarray(bjd, dtype=np.float64).reshape(-1)
+            if bjd_arr.size == f6.shape[0]:
+                pre_np = bjd_arr < float(fiber_upgrade_bjd)
+                n_pre = int(np.sum(pre_np))
+                n_post = int(bjd_arr.size - n_pre)
+                if n_pre >= int(min_fiber_segment_epochs) and n_post >= int(min_fiber_segment_epochs):
+                    use_split_center = True
+                    pre_t = torch.from_numpy(pre_np).to(device)
+                    post_t = ~pre_t
+                    f6_c = torch.empty_like(f6)
+                    f6_c[pre_t] = torch.clamp(f6[pre_t] - torch.median(f6[pre_t], dim=0, keepdim=True).values, -10.0, 10.0)
+                    f6_c[post_t] = torch.clamp(f6[post_t] - torch.median(f6[post_t], dim=0, keepdim=True).values, -10.0, 10.0)
+        if not use_split_center:
+            med6 = torch.median(f6, dim=0, keepdim=True).values
+            f6_c = torch.clamp(f6 - med6, -10.0, 10.0)
         if self.n_features == len(clean_idx) + 1:
-            cahk_rel = compute_relative_cahk(cahk_s_index, f6_c.shape[0])
+            cahk_rel = compute_relative_cahk(
+                cahk_s_index,
+                f6_c.shape[0],
+                cahk_snr=cahk_snr,
+                cahk_snr_ref=cahk_snr_ref,
+                cahk_snr_slope=cahk_snr_slope,
+            )
             cahk_t = torch.from_numpy(cahk_rel[:, None]).to(device=device, dtype=torch.float32)
             f_in = torch.cat([f6_c, cahk_t], dim=-1)
         else:
@@ -487,7 +610,18 @@ class BoundedMoELinearRV(nn.Module):
         z_t = torch.full((f_in.shape[0],), z_val, device=device, dtype=torch.float32)
         snr_t = torch.from_numpy(np.clip(ec[:, 3], 10.0, 600.0).astype(np.float32)).to(device)
         dv = self(f_in / f_scale.to(device), z_t, snr_t)
-        return (v0_all - dv).cpu().numpy()
+        v0_np = v0_all.cpu().numpy()
+        dv_np = dv.cpu().numpy()
+        if eb_gain_tau is not None:
+            gamma = fit_empirical_bayes_gain(
+                v0_np,
+                dv_np,
+                bjd=bjd,
+                tau=float(eb_gain_tau),
+                fiber_upgrade_bjd=float(fiber_upgrade_bjd) if fiber_upgrade_bjd is not None else 2457170.0,
+            )
+            return v0_np - gamma * dv_np
+        return v0_np - dv_np
 
 
 # Canonical public alias for PRISM-RV (v9-moe / v9.5 +Ca II H&K)

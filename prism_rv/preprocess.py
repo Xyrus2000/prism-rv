@@ -7,7 +7,10 @@ from typing import Any
 import numpy as np
 import torch
 
+from prism_rv.baselines import TemplateMatchingBaseline
+from prism_rv.contracts import LogLambdaGridSpec
 from prism_rv.data.streaming import RVMemmapStore
+from prism_rv.forward_model import fourier_doppler_shift_1d
 from prism_rv.metrics import compute_gls_periodogram
 from prism_rv.orbits import estimate_planet_mass_sini, fit_circular_semi_amplitude
 
@@ -50,6 +53,90 @@ def compute_template(flux: np.ndarray, dq: np.ndarray) -> torch.Tensor:
     tpl = np.nanmedian(f_masked, axis=0)
     tpl = np.where(np.isfinite(tpl), tpl, 1.0).astype(np.float32)
     return torch.from_numpy(tpl)
+
+
+def select_clean_template_epochs(
+    flux: np.ndarray,
+    dq: np.ndarray,
+    *,
+    order_snr: np.ndarray | None = None,
+    min_valid_frac: float = 0.90,
+    min_snr: float = 15.0,
+    min_epochs: int = 5,
+) -> np.ndarray:
+    """Select high-quality epochs for template construction, masking flares/corrupted frames.
+
+    Rejects epochs with poor DQ coverage, non-finite median flux, extreme flux excursions
+    (>6 MAD from the cohort median), or very low SNR when enough clean epochs remain.
+    """
+    n_epochs = int(flux.shape[0])
+    valid_frac = np.mean(dq > 0.5, axis=(1, 2))
+    finite_ok = np.all(np.isfinite(flux) | (dq <= 0.5), axis=(1, 2))
+    ep_med = np.nanmedian(np.where(dq > 0.5, flux, np.nan), axis=(1, 2))
+    med_all = float(np.nanmedian(ep_med)) if np.any(np.isfinite(ep_med)) else 1.0
+    mad_ep = max(1.4826 * float(np.nanmedian(np.abs(ep_med - med_all))), 1e-3)
+    flux_ok = np.isfinite(ep_med) & (np.abs(ep_med - med_all) <= 6.0 * mad_ep)
+
+    mask = (valid_frac >= float(min_valid_frac)) & finite_ok & flux_ok
+    if order_snr is not None:
+        snr_arr = np.asarray(order_snr, dtype=np.float64).reshape(-1)
+        if snr_arr.size == n_epochs:
+            snr_ok = np.isfinite(snr_arr) & (snr_arr >= float(min_snr))
+            if int(np.sum(mask & snr_ok)) >= int(min_epochs):
+                mask = mask & snr_ok
+
+    if int(np.sum(mask)) < int(min_epochs):
+        return np.ones(n_epochs, dtype=bool)
+    return mask
+
+
+def compute_two_pass_template(
+    flux: np.ndarray,
+    sig: np.ndarray,
+    dq: np.ndarray,
+    grid: LogLambdaGridSpec,
+    *,
+    epoch_mask: np.ndarray | None = None,
+    v0_init: np.ndarray | None = None,
+    max_shift_m_s: float = 5000.0,
+) -> torch.Tensor:
+    """Two-pass Doppler-aligned median template to prevent high-K Keplerian smearing.
+
+    Pass 1 builds an initial ``nanmedian`` template on ``epoch_mask``; Pass 2 shifts each
+    valid spectrum back by ``-v0(t)`` in ``float64`` Fourier space before recomputing the
+    median template, eliminating line-broadening circularity even for large-amplitude planets.
+    """
+    mask = np.ones(flux.shape[0], dtype=bool) if epoch_mask is None else np.asarray(epoch_mask, dtype=bool)
+    if int(np.sum(mask)) < 3:
+        mask = np.ones(flux.shape[0], dtype=bool)
+
+    f_sub = np.asarray(flux[mask], dtype=np.float32)
+    s_sub = np.asarray(sig[mask], dtype=np.float32)
+    dq_sub = np.asarray(dq[mask], dtype=np.float32)
+
+    if v0_init is None:
+        cur_flux = f_sub
+        v_cum = np.zeros(f_sub.shape[0], dtype=np.float64)
+        for _ in range(2):
+            tm = TemplateMatchingBaseline(grid).fit(cur_flux, dq_sub)
+            dv_step, _ = tm.predict(cur_flux, s_sub, dq_sub)
+            dv_step = dv_step - float(np.median(dv_step))
+            v_cum = np.clip(v_cum + dv_step, -float(max_shift_m_s), float(max_shift_m_s))
+            cur_flux = fourier_doppler_shift_1d(
+                torch.from_numpy(f_sub),
+                torch.from_numpy(-v_cum),
+                grid,
+            ).numpy()
+        return compute_template(cur_flux, dq_sub)
+
+    v0_all = np.asarray(v0_init, dtype=np.float64).reshape(-1)
+    v0_sub = v0_all[mask] if v0_all.size == flux.shape[0] else v0_all
+    v0_sub = v0_sub - float(np.median(v0_sub))
+    v0_clip = np.clip(v0_sub, -float(max_shift_m_s), float(max_shift_m_s))
+    f_t = torch.from_numpy(f_sub)
+    v_t = torch.from_numpy(-v0_clip.astype(np.float64))
+    shifted = fourier_doppler_shift_1d(f_t, v_t, grid).numpy()
+    return compute_template(shifted, dq_sub)
 
 
 def iterative_planet_search(

@@ -12,14 +12,24 @@ Starting from an exact `float64` Fourier-phase Gauss–Newton Doppler residual `
 
 ## Key Benchmarks (Zero-Shot, Single Pretrained Checkpoint)
 
-All models are evaluated zero-shot on identical chronological splits (`≥ 30 d` quarantine gaps) with zero per-star refitting and zero `v_sys` alignment:
+All models are evaluated on identical chronological splits (`≥ 30 d` quarantine gaps) against **9 traditional published EPRV algorithms** (`benchmarks/run_benchmarks.py`, CPU wall-clock timings):
 
-| Model | Trainable Params | 10-Yr Solar Cycle 25 Val / Test RMS | 12 Held-Out Quiet HARPS Standards | Unseen Real HARPS Planet Hosts |
-|---|---:|---:|---:|---|
-| **`SERVAL`** (15 clean orders) | — | `2.492 / 2.567 m/s` | `2.072 m/s` | Baseline |
-| **Geneva DACE CCF** (69 orders) | — | `2.402 / 2.548 m/s` | — | Official observatory DRS |
-| **`PRISM-RV v9-moe`** (optical only) | `21` | `2.110 / 2.231 m/s` (`-13.1%`) | `2.019 m/s` (`8/12` wins) | `5/6` wins (`8.6×`–`3,013×` sharper FAP) |
-| **`PRISM-RV v9.5` (+`Ca II H&K`)** | **`24`** | **`1.859 / 2.061 m/s`** (**`-25.4% / -19.7%`**) | **`2.006 m/s`** (`8/12` wins) | `HD 69830` **`107×`** sharper FAP; `HD 38858` **`-29.5%`** |
+| Model | Mode | Solar Cycle 25 Val / Test RMS | 12 Held-Out Quiet HARPS Standards | 6 Unseen Real HARPS Planet Hosts | Mean HARPS Time / Star |
+|---|---|---:|---:|---:|---:|
+| **Geneva DACE CCF** (69 ord) | Observatory DRS | `2.402 / 2.548 m/s` | — | — | — |
+| **`SERVAL`** (15 clean ord) | Unsupervised | `2.492 / 2.567 m/s` | `2.158 m/s` (`0/12`) | `3.569 m/s` (Baseline) | `1.00 s` |
+| **`LBL`** (Artigau+2022) | Unsupervised | `2.451 / 2.544 m/s` | `2.151 m/s` (`6/12`) | `3.367 m/s` (`6/6`) | `0.80 s` |
+| **`SCALPELS`** (Collier Cameron+2021) | Per-Star Fit | `2.193 / 1.980 m/s` | `2.330 m/s` (`6/12`) | `3.478 m/s` (`4/6`) | `1.58 s` |
+| **`CCF + Linear Decorr`** | Per-Star Fit | `2.246 / 1.992 m/s` | `2.552 m/s` (`7/12`) | `3.009 m/s` (`4/6`) | `1.58 s` |
+| **`YARARA-lite`** (Cretignier+2020) | Per-Star Fit | `2.205 / 2.380 m/s` | `2.222 m/s` (`4/12`) | `3.411 m/s` (`4/6`) | `1.22 s` |
+| **`wobble`** (Bedell+2019) | Per-Star Fit | `2.500 / 2.568 m/s` | `2.512 m/s` (`3/12`) | `3.583 m/s` (`4/6`) | `7.63 s` |
+| **`Multidim GP`** (Rajpaul+2015, CCF) | Per-Star GP | `2.170 / 2.418 m/s` | `2.528 m/s` (`5/12`) | `2.814 m/s` (`4/6`) | `7.55 s` |
+| **`PRISM-RV v9-moe`** (`21` params) | **Zero-Shot (optical)** | `2.111 / 2.231 m/s` (`-13.1%`) | `1.888 m/s` (`9/12`) | `3.064 m/s` (`6/6` wins) | **`0.56 s`** |
+| **`PRISM-RV v9.5`** (`24` params) | **Zero-Shot (+`Ca II H&K` blue gate)** | **`1.862 / 2.047 m/s`** (**`-25.3% / -20.3%`**) | **`1.860 m/s`** (**`9/12`**) | **`3.051 m/s`** (**`6/6` wins**) | **`0.56 s`** |
+| **`PRISM-RV v9.5 + EB`** (`+1` DOF) | **1-DOF Per-Star Gain** | **`1.628 / 1.871 m/s`** (**`-34.7% / -27.1%`**) | **`1.864 m/s`** (**`9/12`**) | **`3.014 m/s`** (**`6/6` wins**) | **`0.95 s`** |
+| **`PRISM-RV + MOGP`** (Stage 2) | **2-Output QP-GP (blind)** | `1.807 / 1.915 m/s` (`1.447` dense Max) | `2.151 m/s` (`7/12`) | **`2.702 m/s`** (`5/6`) | `1.91 s` |
+
+*See [benchmarks/results/BENCHMARK_REPORT.md](benchmarks/results/BENCHMARK_REPORT.md) and [benchmarks/results/benchmark_comparison.png](benchmarks/results/benchmark_comparison.png) for the full 13-algorithm comparison (including `FF'`). Zero-shot `PRISM-RV v9.5` runs single-threaded on CPU in **`0.56 s/star`** (`~1.8×` faster than `SERVAL`, `~2.8×` faster than `SCALPELS`/`CCF`, and `~13.5×` faster than `wobble` and `Multidim GP`), making large multi-thousand-star archive sweeps practical even without GPU acceleration.*
 
 ---
 
@@ -72,7 +82,10 @@ python scripts/hunt_exoplanets.py --discover-targets --num-targets 25 --targets-
 python scripts/hunt_exoplanets.py --targets-json targets.json --out-dir runs/blind_hunt
 
 # Stage 2 temporal Quasi-Periodic Rotation GP vetting for any individual candidate
-python scripts/vet_candidate_gp.py --star-dir data/eso_harps_blind_hunt/HD_125881 --stellar-mass 1.0
+python scripts/vet_candidate_gp.py --star-dir data/eso_harps_blind_hunt/<STAR_ID> --stellar-mass 1.0
+
+# Reproduce the full 13-algorithm EPRV benchmark suite (PRISM-RV vs. traditional methods)
+python benchmarks/run_benchmarks.py --data-root F:\prism-rv-cache --out-dir benchmarks/results
 ```
 
 ---
@@ -81,25 +94,29 @@ python scripts/vet_candidate_gp.py --star-dir data/eso_harps_blind_hunt/HD_12588
 
 ```text
 prism-rv/
+├── benchmarks/
+│   ├── methods.py                    # Multi-order CCF, SCALPELS, LBL, wobble, FF', YARARA-lite, Multidim GP
+│   ├── run_benchmarks.py             # Reproducible 13-algorithm, 3-benchmark + timing runner
+│   └── results/                      # BENCHMARK_REPORT.md, benchmark_comparison.png, benchmark_results.json
 ├── checkpoints/
 │   ├── prism_rv_v95_cahk.pt          # Pretrained 24-param PRISM-RV v9.5 (+Ca II H&K)
 │   └── prism_rv_v9_moe.pt            # Pretrained 21-param PRISM-RV v9-moe (optical fallback)
 ├── docs/
-│   ├── PRISM_RV_TECHNICAL_PAPER.md   # Full mathematical formulation & multi-benchmark report
 │   └── figures/
 │       └── prism_rv_benchmarks.png   # 4-panel benchmark & expert-weight figure
 ├── prism_rv/
-│   ├── model.py                      # PhysicsInvariantRVModel, BoundedMoELinearRV (PRISMRVModel)
-│   ├── contracts.py                  # InstrumentSpec (HARPS, HARPS-N, ESPRESSO), LogLambdaGridSpec
+│   ├── model.py                      # PhysicsInvariantRVModel, BoundedMoELinearRV, blue-SNR gate & EB gain
+│   ├── fusion.py                     # Multi-spectrograph fusion (HARPS, ESPRESSO, HARPS-N, CORALIE) & offset GLS
+│   ├── contracts.py                  # InstrumentSpec (HARPS, HARPS-N, ESPRESSO, CORALIE), LogLambdaGridSpec
 │   ├── forward_model.py              # Exact float64 Fourier Doppler shift
 │   ├── baselines.py                  # SERVAL-style template-matching baseline
-│   ├── metrics.py                    # Generalized Lomb–Scargle (GLS) periodogram & metrics
+│   ├── metrics.py                    # Generalized Lomb–Scargle (GLS), Baluev & bootstrap FAP, window function
 │   ├── astro_methods.py              # CCF FWHM & BIS activity indicators
 │   ├── orbits.py                     # Circular/Keplerian orbit fitting & M sin i estimation
-│   ├── preprocess.py                 # Order filtering, template computation, HARPS fiber alignment
-│   ├── vetting.py                    # Stage 2 Quasi-Periodic Rotation GP, split-half & chromaticity
+│   ├── preprocess.py                 # Order filtering, two-pass template, outlier masking, fiber alignment
+│   ├── vetting.py                    # Stage 2 QP-GP, Multi-Output GP (Rajpaul+2015), coherence & chromaticity
 │   └── data/
-│       ├── eso_harps.py              # Zero-auth ESO Phase 3 TAP client + Ca II H&K / Hα extraction
+│       ├── eso_harps.py              # Zero-auth ESO Phase 3 TAP client + Ca II H&K / blue-SNR / Hα extraction
 │       ├── streaming.py              # Zero-copy float32/float64 memmap store
 │       └── splits.py                 # Chronological time-disjoint train/val/test splitter
 ├── scripts/
@@ -109,13 +126,14 @@ prism-rv/
 │   ├── stage_harpsn_solar.py         # Public DACE 10-year HARPS-N Solar Cycle stager
 │   └── plot_benchmarks.py            # Regenerates docs/figures/prism_rv_benchmarks.png
 └── tests/
-    └── test_prism_rv.py              # Doppler-gauge, BERV, Ca II H&K, fallback & checkpoint tests
+    └── test_prism_rv.py              # Doppler-gauge, blue-SNR gate, fiber centering, fusion & MOGP tests
 ```
 
 ---
 
 ## Documentation
-- **[PRISM-RV Technical Paper](docs/PRISM_RV_TECHNICAL_PAPER.md)** — Mathematical formulation, physical interpretability of learned expert weights, and full ablation benchmarks.
+- **[Benchmark Report](benchmarks/results/BENCHMARK_REPORT.md)** — Full 13-algorithm EPRV comparison and runtime benchmarks.
+- **Zenodo Archive:** [https://doi.org/10.5281/zenodo.24872558](https://doi.org/10.5281/zenodo.24872558)
 
 ## License
 MIT License — see [LICENSE](LICENSE).

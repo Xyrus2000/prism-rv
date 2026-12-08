@@ -40,8 +40,10 @@ def compute_gls_periodogram(
     min_period_days: float = 2.0,
     max_period_days: float | None = None,
     n_freqs: int = 2000,
+    n_bootstrap: int = 0,
+    bootstrap_seed: int = 42,
 ) -> dict[str, Any]:
-    """Compute Generalized Lomb-Scargle periodogram and Baluev analytic FAP."""
+    """Compute Generalized Lomb-Scargle periodogram, Baluev FAP, and optional permutation FAP."""
     t = np.asarray(bjd, dtype=np.float64).reshape(-1)
     y = np.asarray(rv_m_s, dtype=np.float64).reshape(-1)
     t_rel = t - float(np.min(t))
@@ -63,13 +65,59 @@ def compute_gls_periodogram(
     fap = float(ls.false_alarm_probability(max_power, minimum_frequency=min_freq, maximum_frequency=max_freq, method="baluev"))
     fap = float(np.clip(fap, 0.0, 1.0))
 
-    return {
+    out: dict[str, Any] = {
         "periods_days": 1.0 / freqs,
         "freqs_inv_day": freqs,
         "power": power,
         "best_period_days": best_period,
         "max_power": max_power,
         "fap": fap,
+    }
+
+    if int(n_bootstrap) > 0:
+        rng = np.random.default_rng(int(bootstrap_seed))
+        exceed = 0
+        for _ in range(int(n_bootstrap)):
+            perm = rng.permutation(y.size)
+            dy_p = None if dy is None else dy[perm]
+            ls_p = LombScargle(t_rel, y[perm], dy=dy_p, fit_mean=True, center_data=True)
+            p_max = float(np.max(np.nan_to_num(ls_p.power(freqs), nan=0.0)))
+            if p_max >= max_power:
+                exceed += 1
+        out["bootstrap_fap"] = float((exceed + 1) / (int(n_bootstrap) + 1))
+        out["n_bootstrap"] = int(n_bootstrap)
+
+    return out
+
+
+def compute_window_function(
+    bjd: np.ndarray,
+    *,
+    min_period_days: float = 2.0,
+    max_period_days: float | None = None,
+    n_freqs: int = 2000,
+) -> dict[str, Any]:
+    """Compute the discrete Fourier sampling window function W(nu) in [0, 1]."""
+    t = np.asarray(bjd, dtype=np.float64).reshape(-1)
+    t_rel = t - float(np.min(t))
+    baseline = float(np.max(t_rel))
+    max_p = max(baseline * 1.5, min_period_days * 2.0) if max_period_days is None else float(max_period_days)
+
+    min_freq = 1.0 / max_p
+    max_freq = 1.0 / float(min_period_days)
+    freqs = np.linspace(min_freq, max_freq, int(n_freqs), dtype=np.float64)
+
+    phases = -2.0 * np.pi * np.outer(freqs, t_rel)
+    w_complex = np.mean(np.exp(1j * phases), axis=1)
+    w_power = np.abs(w_complex) ** 2
+    periods = 1.0 / freqs
+    best_idx = int(np.argmax(w_power))
+    return {
+        "periods_days": periods,
+        "freqs_inv_day": freqs,
+        "window_power": w_power,
+        "peak_period_days": float(periods[best_idx]),
+        "peak_power": float(w_power[best_idx]),
     }
 
 

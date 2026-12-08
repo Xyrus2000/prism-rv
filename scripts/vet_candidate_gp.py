@@ -28,10 +28,15 @@ import torch
 from prism_rv.astro_methods import compute_ccf_and_indicators
 from prism_rv.baselines import TemplateMatchingBaseline
 from prism_rv.data.streaming import RVMemmapStore
-from prism_rv.metrics import compute_gls_periodogram
+from prism_rv.metrics import compute_gls_periodogram, compute_window_function
 from prism_rv.model import BoundedMoELinearRV, PhysicsInvariantRVModel, V9_MOE_CLEAN_IDX
 from prism_rv.orbits import estimate_planet_mass_sini
-from prism_rv.preprocess import align_harps_fiber_offset, compute_template, load_clean_orders
+from prism_rv.preprocess import (
+    align_harps_fiber_offset,
+    compute_two_pass_template,
+    load_clean_orders,
+    select_clean_template_epochs,
+)
 from prism_rv.vetting import (
     chromatic_consistency,
     fit_stage2_models,
@@ -65,6 +70,7 @@ def main() -> None:
     parser.add_argument("--period", type=float, default=None, help="Candidate period [days] (auto-detected via GLS if omitted).")
     parser.add_argument("--stellar-mass", type=float, default=1.0, help="Host stellar mass [M_sun].")
     parser.add_argument("--bin-days", type=float, default=0.3, help="Nightly binning window [days].")
+    parser.add_argument("--n-bootstrap", type=int, default=1000, help="Permutation bootstrap trials for GLS FAP.")
     parser.add_argument("--checkpoint", type=Path, default=Path("checkpoints/prism_rv_v95_cahk.pt"))
     parser.add_argument("--fallback-checkpoint", type=Path, default=Path("checkpoints/prism_rv_v9_moe.pt"))
     parser.add_argument("--out-dir", type=Path, default=Path("runs/stage2_vetting"))
@@ -96,7 +102,8 @@ def main() -> None:
         active_moe, active_scale, active_cidx = moe, f_scale, clean_idx
         engine = "PRISM-RV v9.5 (+Ca II H&K)" if (uses_cahk and has_cahk) else "PRISM-RV v9-moe"
 
-    tpl = compute_template(flux, dq).unsqueeze(0).to(device)
+    clean_ep = select_clean_template_epochs(flux, dq, order_snr=st.order_snr)
+    tpl = compute_two_pass_template(flux, sig, dq, st.grid, epoch_mask=clean_ep).unsqueeze(0).to(device)
     extractor = PhysicsInvariantRVModel(
         st.grid, tpl[0].cpu(), num_orders=n_orders, hidden_dim=0, use_teff_conditioning=False, snr_gate_ref=0.0
     ).to(device).eval()
@@ -111,7 +118,10 @@ def main() -> None:
     t_n, y_n, e_n = nightly_bin_rv(bjd, rv_aligned, bin_days=args.bin_days)
     span_d = float(t_n[-1] - t_n[0])
     max_p = max(20.0, min(2500.0, 0.85 * span_d))
-    gls = compute_gls_periodogram(t_n, y_n, min_period_days=2.0, max_period_days=max_p, n_freqs=6000)
+    gls = compute_gls_periodogram(
+        t_n, y_n, min_period_days=2.0, max_period_days=max_p, n_freqs=6000, n_bootstrap=args.n_bootstrap
+    )
+    win = compute_window_function(t_n, min_period_days=2.0, max_period_days=max_p, n_freqs=6000)
     cand_p = float(args.period) if args.period is not None else float(gls["best_period_days"])
 
     # 1. Stage 2 4-model BIC comparison (Null / Keplerian / Pure QP-GP / Joint QP-GP + Planet)
@@ -164,6 +174,9 @@ def main() -> None:
         "span_days": span_d,
         "nightly_gls_best_period_days": float(gls["best_period_days"]),
         "nightly_gls_fap": float(gls["fap"]),
+        "nightly_gls_bootstrap_fap": gls.get("bootstrap_fap"),
+        "window_peak_period_days": float(win["peak_period_days"]),
+        "window_peak_power": float(win["peak_power"]),
         "candidate_mass": mass,
         "stage2_models": models,
         "split_half_coherence": split_coh,
@@ -175,11 +188,13 @@ def main() -> None:
     out_json = args.out_dir / f"{args.star_dir.name}_stage2_vetting.json"
     out_json.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
-    # Quick 2-panel diagnostic figure (GLS + phase-folded RV)
+    # Quick 2-panel diagnostic figure (GLS + window function & phase-folded RV)
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.0, 4.2), dpi=160)
-    ax1.semilogx(gls["periods_days"], gls["power"], color="#1f77b4", lw=1.0)
+    ax1.semilogx(gls["periods_days"], gls["power"], color="#1f77b4", lw=1.0, label="GLS Power")
+    ax1.semilogx(win["periods_days"], win["window_power"], color="#888888", lw=0.7, alpha=0.55, label="Window W(nu)")
     ax1.axvline(best_p, color="#d62728", ls="--", lw=1.1, label=f"P = {best_p:.3f} d")
-    ax1.set_title(f"{args.star_dir.name} Nightly GLS ({engine})\nFAP={gls['fap']:.2e}")
+    boot_str = f", boot={gls['bootstrap_fap']:.2e}" if "bootstrap_fap" in gls else ""
+    ax1.set_title(f"{args.star_dir.name} Nightly GLS ({engine})\nBaluev FAP={gls['fap']:.2e}{boot_str}")
     ax1.set_xlabel("Period [d]")
     ax1.set_ylabel("GLS Power")
     ax1.legend()
