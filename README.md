@@ -85,7 +85,7 @@ python scripts/hunt_exoplanets.py --targets-json targets.json --out-dir runs/bli
 python scripts/vet_candidate_gp.py --star-dir data/eso_harps_blind_hunt/<STAR_ID> --stellar-mass 1.0
 
 # Reproduce the full 13-algorithm EPRV benchmark suite (PRISM-RV vs. traditional methods)
-python benchmarks/run_benchmarks.py --data-root F:\prism-rv-cache --out-dir benchmarks/results
+python benchmarks/run_benchmarks.py --data-root data --out-dir benchmarks/results
 ```
 
 ---

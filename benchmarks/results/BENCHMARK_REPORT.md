@@ -1,6 +1,6 @@
 # PRISM-RV vs. Traditional EPRV Algorithms — Full Benchmark Report
 
-All methods evaluated on identical chronological splits (`>= 30 d` quarantine gaps) on `F:\prism-rv-cache`.
+All methods evaluated on identical chronological splits (`>= 30 d` quarantine gaps) on the staged ESO HARPS and HARPS-N Solar datasets.
 
 | Algorithm | Mode | Reference | Solar Cycle 25 Val / Test (m/s) | 12 Quiet HARPS Median (Wins) | 6 Unseen Hosts Mean Resid (Wins) | Sun Time | Mean HARPS Time/Star |
 |---|---|---|---:|---:|---:|---:|---:|
