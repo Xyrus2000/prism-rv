@@ -17,3 +17,20 @@ All methods evaluated on identical chronological splits (`>= 30 d` quarantine ga
 | **`PRISM_RV_v95`** | **Zero-Shot (24p +CaHK BG)** | PRISM-RV (default) | **`1.862 / 2.047`** | **`1.860` (`9/12`)** | **`3.051` (`6/6`)** | **`19.1s`** | **`0.56s`** |
 | **`PRISM_RV_v95_EB`** | **1-DOF EB Gain (24p)** | PRISM-RV + EB gamma | **`1.628 / 1.871`** | **`1.864` (`9/12`)** | **`3.014` (`6/6`)** | **`19.1s`** | **`0.95s`** |
 | **`PRISM_RV_MOGP`** | **Stage 2 MOGP (train->test)** | PRISM-RV + Rajpaul+2015 | **`1.807 / 1.915`** | **`2.151` (`7/12`)** | **`2.702` (`5/6`)** | **`24.0s`** | **`1.91s`** |
+
+---
+
+## Zero-Shot Transfer to 8 Unseen VLT ESPRESSO ($R = 140{,}000$) Stars
+
+Evaluated zero-shot with `PRISM-RV v9.5` (trained solely on HARPS + HARPS-N Solar, zero ESPRESSO training epochs) across 8 public ESO VLT ESPRESSO targets (`runs/resweep_f_cache/resweep_summary.json`):
+
+| Star | Nights | Best Period (d) | `K` (m/s) | Raw MAD (m/s) | Post-Fit Resid RMS (m/s) | Baseline `v0` FAP | `PRISM-RV v9.5` FAP |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `HD 72673` | 95 | `1818.53` | `4.87` | `2.236` | `1.886` | `0.00e+00` | `0.00e+00` |
+| `HD 102365` | 70 | `2311.50` | `2.95` | `2.856` | `1.488` | `1.11e-11` | **`3.68e-12`** |
+| `HD 119850` | 73 | `1685.78` | `3.61` | `3.033` | `2.429` | `2.28e-05` | **`4.68e-07`** |
+| `CD-34 1169` | 100 | `22.47` | `1.50` | `1.750` | `1.401` | `1.69e-07` | **`1.29e-08`** |
+| `HD 100623` | 86 | `2500.00` | `6.77` | `5.525` | `3.368` | `0.00e+00` | `0.00e+00` |
+| `HD 161098` | 152 | `14.33` | `0.89` | `1.772` | `1.402` | `7.32e-04` | `1.63e-03` |
+| `HD 44447` | 84 | `4.14` | `0.98` | `1.668` | `1.184` | `6.75e-02` | `1.28e-01` |
+| `CD-57 1079` | 69 | `6.61` | `5.73` | `7.001` | `6.818` | `7.16e-02` | `9.70e-02` |

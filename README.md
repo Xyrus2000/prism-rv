@@ -102,8 +102,13 @@ prism-rv/
 │   ├── prism_rv_v95_cahk.pt          # Pretrained 24-param PRISM-RV v9.5 (+Ca II H&K)
 │   └── prism_rv_v9_moe.pt            # Pretrained 21-param PRISM-RV v9-moe (optical fallback)
 ├── docs/
+│   ├── PRISM_RV_TECHNICAL_PAPER.md   # Full mathematical formulation & multi-benchmark report
+│   ├── main.tex                      # LaTeX manuscript source
+│   ├── main.pdf                      # Compiled 8-page paper PDF
+│   ├── references.bib                # BibTeX references
 │   └── figures/
-│       └── prism_rv_benchmarks.png   # 4-panel benchmark & expert-weight figure
+│       ├── prism_rv_benchmarks.png   # 4-panel benchmark & expert-weight figure
+│       └── hd125881_vetting.png      # HD 125881 GLS, window function & phase-folded RV figure
 ├── prism_rv/
 │   ├── model.py                      # PhysicsInvariantRVModel, BoundedMoELinearRV, blue-SNR gate & EB gain
 │   ├── fusion.py                     # Multi-spectrograph fusion (HARPS, ESPRESSO, HARPS-N, CORALIE) & offset GLS
@@ -132,7 +137,9 @@ prism-rv/
 ---
 
 ## Documentation
-- **[Benchmark Report](benchmarks/results/BENCHMARK_REPORT.md)** — Full 13-algorithm EPRV comparison and runtime benchmarks.
+- **[PRISM-RV Technical Paper](docs/PRISM_RV_TECHNICAL_PAPER.md)** — Mathematical formulation, physical interpretability of learned expert weights, and full EPRV benchmarks.
+- **[LaTeX Manuscript](docs/main.tex)** ([PDF](docs/main.pdf)) — Standalone 8-page paper source and compiled PDF.
+- **[Benchmark Report](benchmarks/results/BENCHMARK_REPORT.md)** — Full 13-algorithm EPRV comparison, 8-star VLT ESPRESSO transfer, and runtime benchmarks.
 - **Zenodo Archive:** [https://doi.org/10.5281/zenodo.24872558](https://doi.org/10.5281/zenodo.24872558)
 
 ## License

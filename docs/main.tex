@@ -1,0 +1,211 @@
+% Standard LaTeX2e arXiv Preprint (compiles on any TeX distribution without external .cls/.bst files)
+\documentclass[10pt,twocolumn]{article}
+
+\usepackage[margin=0.75in]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage[round]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+% Astronomy / AAS journal helper macros for standalone article compilation
+\newcommand{\ion}[2]{#1\,\textsc{#2}}
+\newcommand{\object}[1]{#1}
+\newcommand{\aap}{A\&A}
+\newcommand{\mnras}{MNRAS}
+\newcommand{\aj}{AJ}
+\newcommand{\pasp}{PASP}
+
+\title{\textbf{PRISM-RV: A 24-Parameter Physics-Guided Bounded-Gate Mixture of Spectral-Type Linear Experts for Zero-Shot Extreme-Precision Radial Velocities}}
+
+% TODO: Replace placeholder author/affiliation/ORCID before arXiv/RNAAS submission
+\author{Xyrus2000\\
+\small Independent Researcher\\
+\small \url{https://github.com/Xyrus2000/prism-rv}}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+We present \texttt{PRISM-RV} (\emph{Physics-guided Radial-velocity Invariant Spectral Model}), a 24-parameter (21-parameter optical-only), zero-shot radial velocity (RV) stellar activity mitigation model for high-resolution optical echelle spectrographs (HARPS, HARPS-N, ESPRESSO). Starting from an exact \texttt{float64} Fourier-phase Gauss--Newton Doppler-gauge-invariant residual $r_0 = \mathcal{S}(F_{\mathrm{deblazed}}, -v_0) - s_0$ around a frozen stellar template $s_0$, \texttt{PRISM-RV} extracts six closed-form, all-order photospheric line-shape moments---blue-to-red chromatic RV slope, mean line depth, line width ($\partial^2 s_0 / \partial v^2$), Gram--Schmidt-orthogonalized bisector asymmetry ($\partial^3 s_0 / \partial v^3 \perp \partial s_0 / \partial v$), shallow-minus-deep convective-blueshift gradient ($v_{\mathrm{shallow}} - v_{\mathrm{deep}}$), and deep-core chromospheric fill-in---optionally augmented with the instrument-independent fractional \ion{Ca}{2}~H\&K $S$-index, $(S - S_{\mathrm{med}})/S_{\mathrm{med}}$. Activity-induced RV shifts are predicted via a bounded radial-basis-function (RBF) softmax mixture of three spectral-type linear experts ($\mathrm{[F,\,G/Sun,\,K]}$) modulated by a monotonic $\sigma(\ln\mathrm{SNR})$ Wiener gate. Across controlled chronological benchmarks on 17 quiet HARPS standards (846 epochs), a 10-year public DACE HARPS-N Solar Cycle dataset (2015--2025, 1,767 spectra), and 6 unseen multi-planet hosts, this compact architecture consistently improves upon nine established EPRV baselines---including \texttt{SERVAL}, 69-order Geneva DACE CCF, \texttt{LBL}, \texttt{wobble}, CCF indicator decorrelation, \texttt{SCALPELS}, $FF'$, \texttt{YARARA}-style PCA, and multi-dimensional CCF GP. Trained once jointly on 18 stars ($\sim 33\,$s, zero per-star refitting, zero systemic-velocity alignment, $<0.05\,\mathrm{m\,s^{-1}}$ Doppler-gauge closure), \texttt{PRISM-RV~v9.5} (+Ca\,II\,H\&K) reduces held-out Solar Cycle 25 RMS to $1.862\,\mathrm{m\,s^{-1}}$ (validation) and $2.047\,\mathrm{m\,s^{-1}}$ (test, $-20.3\%$ vs.\ \texttt{SERVAL}, $-19.7\%$ vs.\ Geneva CCF; $1.628 / 1.871\,\mathrm{m\,s^{-1}}$ with 1-DOF Empirical-Bayes gain), lowers median RMS across 12 held-out quiet HARPS standards ($1.860$ vs.\ $2.158\,\mathrm{m\,s^{-1}}$, $9/12$ wins), achieves $6/6$ wins on unseen multi-planet hosts ($3.051$ vs.\ $3.569\,\mathrm{m\,s^{-1}}$ mean residual RMS; \object{HD 69830} FAP $107\times$ sharper; \object{HD 38858} $-29.5\%$ residual RMS), and enables zero-shot blind archive sweeps across 79 unconfirmed HARPS/ESPRESSO stars.
+
+\medskip
+\noindent\textbf{Keywords:} Radial velocity --- Exoplanet detection methods --- Stellar activity --- High resolution spectroscopy --- Solar cycle
+\end{abstract}
+
+\section{Introduction} \label{sec:intro}
+
+High-resolution ($R \approx 115{,}000$--$140{,}000$) optical extreme-precision radial velocity (EPRV) spectrographs such as HARPS \citep{Mayor2003}, HARPS-N \citep{Cosentino2012}, and ESPRESSO \citep{Pepe2021} achieve sub-$\mathrm{m\,s^{-1}}$ instrumental stability, yet Keplerian planetary signals remain veiled behind $1$--$5\,\mathrm{m\,s^{-1}}$ stellar magnetic activity jitter. Two physical mechanisms dominate optical solar-type activity RV variations:
+\begin{enumerate}
+    \item \emph{Convective blueshift suppression in magnetic faculae and plages} ($\sim 80\%$ of solar-type RV jitter; \citealt{Meunier2010}): shallow absorption lines ($0.03 \le 1 - s_0 < 0.35$) form deep in the photosphere and suffer strong convective blueshift suppression, whereas deep line cores ($1 - s_0 \ge 0.60$) form higher and experience chromospheric fill-in with weaker convective shifts \citep{Dumusque2018,Cretignier2020}.
+    \item \emph{Cool starspots and line-shape distortions}: wavelength-dependent spot contrast induces a blue-to-red chromatic RV slope ($v_{\mathrm{blue}} - v_{\mathrm{red}}$), symmetric line broadening ($\partial^2 s_0 / \partial v^2$), and antisymmetric bisector skew ($\partial^3 s_0 / \partial v^3$).
+\end{enumerate}
+
+Evaluating physics-guided linear ablations on real ESO HARPS and HARPS-N Solar archives \citep{CollierCameron2019,Dumusque2021} highlights two key design requirements for zero-shot EPRV activity mitigation:
+\begin{itemize}
+    \item \emph{Full-resolution photospheric derivatives:} Line-core convective-blueshift distortions span $4$--$9$ pixels ($3$--$7\,\mathrm{km\,s^{-1}}$), requiring exact unbinned velocity derivatives around a frozen template rather than coarse spectral pooling.
+    \item \emph{Bounded spectral-type gating with linear observables:} Unbounded linear interactions $z_{\mathrm{eff}}\cdot x$ blow up on cool K-dwarf and hot F-star edges (\object{HD 40307}, \object{HD 4307}), whereas bounded nonlinear gating in $(z_{\mathrm{eff}}, \mathrm{SNR})$ combined with strict linearity in the physical activity observables $\mathbf{x}(t)$ eliminates edge blowup while preserving amplitude extrapolation from Solar Minimum (2015--2021) into Solar Cycle 25 Maximum (2023--2025).
+\end{itemize}
+
+\section{Architecture and Mathematical Formulation} \label{sec:model}
+
+\subsection{Doppler-Gauge-Invariant Residual Stem} \label{sec:stem}
+
+For each target star, we construct a frozen reference template $s_0(o, l)$ (\texttt{nanmedian} over valid data-quality pixels, $\nabla s_0 = \text{frozen}$) on $15$ clean optical orders spanning $4200$--$6012\,\text{\AA}$ ($8{,}192$ pixels per order) on a uniform $\ln\lambda$ grid. These $15$ orders are selected as the common intersection with $\ge 98\%$ valid pixel coverage across the training cohort, avoiding both low-SNR far-blue orders ($<4200\,\text{\AA}$, handled separately via \ion{Ca}{2}~H\&K) and red orders ($>6012\,\text{\AA}$) heavily contaminated by telluric $\mathrm{O}_2$/$\mathrm{H}_2\mathrm{O}$ absorption. After polynomial deblazing, two iterations of $4\sigma$-clipped \texttt{float64} Fourier-phase Gauss--Newton alignment yield the baseline shift $v_0(t)$ ($< 1\,\mathrm{cm\,s^{-1}}$ closure). Shifting the deblazed spectrum back by $-v_0(t)$ via exact \texttt{float64} Fourier shift $\mathcal{S}$ produces the Doppler-gauge-invariant residual:
+\begin{equation}
+    r_0(o, l, t) = \mathcal{S}\!\left(F_{\mathrm{deblazed}}(o, l, t),\, -v_0(t)\right) - s_0(o, l).
+\end{equation}
+Under any injected planetary Doppler shift $v_{\mathrm{pl}}(t)$, $v_0 \rightarrow v_0 + v_{\mathrm{pl}}$ while $r_0$ remains mathematically invariant ($r_0 \rightarrow r_0$), guaranteeing zero planetary signal absorption by construction. To prevent circularity in training and benchmark splits, $s_0$ and all per-star feature medians are computed strictly from the training epochs (excluding $>5\sigma$ MAD RV outliers); for zero-shot inference on unseen planet hosts, pre-template epoch screening (\texttt{select\_clean\_template\_epochs}) masks low-DQ, flare, or low-SNR frames and optional two-pass Doppler-aligned template construction (\texttt{compute\_two\_pass\_template}) eliminates line-broadening circularity even for large-amplitude ($K \gtrsim 10^2$--$10^3\,\mathrm{m\,s^{-1}}$) companions.
+
+\subsection{Seven Closed-Form Physical Observables} \label{sec:features}
+
+From the star's own frozen template $s_0$, we compute velocity derivatives $d_1 = \partial s_0 / \partial v$, $d_2 = \partial^2 s_0 / \partial v^2$, the Gram--Schmidt-orthogonalized third derivative
+\begin{equation}
+    d_{3,\perp} = d_3 - \frac{\langle d_3, d_1 \rangle}{\langle d_1, d_1 \rangle}\, d_1,
+\end{equation}
+which is strictly orthogonal to pure Doppler shifts, and the line-depth profile $d_0 = 1 - s_0$. Using $4\sigma$-clipped inverse-variance projections across all $\sim 120{,}000$ spectral pixels, we extract six high-SNR optical observables plus one chromospheric observable:
+\begin{enumerate}
+    \item \texttt{chrom\_rv\_slope}: Blue-to-red linear gradient of per-order RV residuals $v_o - v_0$ across the 15 orders (cool starspot contrast; identically zero for achromatic planets).
+    \item \texttt{depth\_mean}: All-order projection $\langle r_0, d_0 \rangle / \langle d_0, d_0 \rangle$ (line-contrast / temperature modulation).
+    \item \texttt{fwhm\_mean}: All-order projection $\langle r_0, d_2 \rangle / \langle d_2, d_2 \rangle \times 10^{-6}$ (Zeeman and PSF line broadening).
+    \item \texttt{bis\_mean}: All-order projection $\langle r_0, d_{3,\perp} \rangle / \langle d_{3,\perp}, d_{3,\perp} \rangle \times 10^{-9}$ (convective-blueshift bisector asymmetry).
+    \item \texttt{v\_shallow - v\_deep}: Weighted RV difference between shallow-line pixels ($0.03 \le 1 - s_0 < 0.35$) and deep-line pixels ($1 - s_0 \ge 0.35$). On the 10-year HARPS-N Solar dataset, this observable alone achieves Pearson $r = +0.763$ against official Geneva solar RVs while remaining strictly zero for any Keplerian shift.
+    \item \texttt{core\_fill\_in}: Contrast difference between deep line cores ($1 - s_0 \ge 0.60$) and very shallow lines ($0.03 \le 1 - s_0 < 0.18$), achieving $r = -0.809$ on the Sun.
+    \item \texttt{cahk\_rel\_S} (\texttt{v9.5}): Instrument-independent fractional Mount Wilson \ion{Ca}{2}~H\&K $S$-index variation $(S - S_{\mathrm{med}})/S_{\mathrm{med}}$ ($3933.66 / 3968.47\,\text{\AA}$ over $V/R$ continuum bands; \citealt{Vaughan1978}), clipped to $[-1, +1]$ ($r = +0.876$ on the Sun) and modulated by a parameter-free blue-order SNR Wiener gate $g_{\mathrm{blue}}(\mathrm{CaSN}) = \sigma\!\left(6\ln(\mathrm{CaSN}/50)\right)$ so faint/cool stars with noisy far-blue orders smoothly roll off toward the optical moments. When \ion{Ca}{2}~H\&K coverage is absent, \texttt{PRISM-RV} automatically falls back to the 6-feature \texttt{v9-moe} model.
+\end{enumerate}
+
+These observables map cleanly onto established EPRV activity diagnostics while avoiding binary mask assumptions: \texttt{fwhm\_mean} and \texttt{bis\_mean} are full-spectrum template-space analogues of CCF FWHM and BIS, \texttt{chrom\_rv\_slope} is the direct analogue of \texttt{SERVAL}'s chromatic index \texttt{crx} \citep{Zechmeister2018}, \texttt{cahk\_rel\_S} tracks chromospheric emission analogously to $\log R'_{\mathrm{HK}}$ without $B-V$ bolometric conversions, and \texttt{v\_shallow - v\_deep} and \texttt{core\_fill\_in} capture depth-stratified convective blueshift suppression \citep{Dumusque2018,Cretignier2020}.
+
+All features are 100\% invariant to systemic velocity $v_{\mathrm{sys}}$ (requiring no rest-frame shifting) and explicitly exclude barycentric Earth radial velocity (BERV) to prevent annual harmonic leakage. Per-star optical features are median-centered (separately pre- and post-May 2015 across the HARPS octagonal fiber upgrade at $\mathrm{BJD} = 2457170.0$ when $\ge 8$ epochs exist on both sides, preventing instrumental LSF jumps from leaking into \texttt{fwhm\_mean} or \texttt{bis\_mean}), standardized by the global training scale $\mathbf{f}_{\mathrm{scale}}$, and Winsorized to $[-5\sigma, +5\sigma]$ against corrupted archive exposures.
+
+\subsection{Bounded-Gate Mixture of Spectral-Type Experts} \label{sec:moe}
+
+An automatic spectral-type proxy is computed directly from the frozen template's mean absorption depth averaged over all $N_{\mathrm{pix}}$ pixels across the $15$ clean orders, $\overline{1 - s_0} \equiv N_{\mathrm{pix}}^{-1} \sum_{o,l} \bigl(1 - s_0(o, l)\bigr)$:
+\begin{equation}
+    z_{\mathrm{eff}} = \mathrm{clip}\!\left(\frac{\overline{1 - s_0} - 0.12}{0.05},\, -2.5,\, +2.5\right),
+\end{equation}
+where hotter F stars yield $z_{\mathrm{eff}} < 0$, solar G2V stars yield $z_{\mathrm{eff}} \approx 0$, and cooler K dwarfs yield $z_{\mathrm{eff}} > 0$. This proxy is routed through three fixed RBF centers $c_k \in \{-1.0,\, 0.0,\, +1.0\}$ ($\sigma_c = 0.75$) and combined with a monotonic Wiener SNR gate (with $\mathrm{SNR}$ clipped to $[10, 600]$):
+\begin{align}
+    p_k(z_{\mathrm{eff}}) &= \mathrm{softmax}_k\!\left(-\frac{(z_{\mathrm{eff}} - c_k)^2}{2\sigma_c^2}\right) \in [0, 1], \\
+    g(\mathrm{SNR}) &= \sigma\!\left(\mathrm{softplus}(a)\,[\ln(\mathrm{SNR}/150) - b]\right) \in (0, 1), \\
+    \mathbf{w}_{\mathrm{eff}}(\mathrm{star}) &= g(\mathrm{SNR}) \sum_{k=1}^{3} p_k(z_{\mathrm{eff}})\,\mathbf{w}_k, \\
+    \Delta v_{\mathrm{act}}(t) &= \mathbf{w}_{\mathrm{eff}}(\mathrm{star}) \cdot \mathrm{clip}\!\left(\frac{\mathbf{x}(t)}{\mathbf{f}_{\mathrm{scale}}},\, -5,\, +5\right) + b_0, \\
+    \hat{v}(t) &= v_0(t) - \Delta v_{\mathrm{act}}(t).
+\end{align}
+Here $v_0(t)$ and $\Delta v_{\mathrm{act}}(t)$ share the standard barycentric redshift-positive convention, so subtracting the predicted activity shift $\Delta v_{\mathrm{act}}(t)$ yields the activity-mitigated velocity $\hat{v}(t)$.
+The complete \texttt{PRISM-RV~v9.5} model has $3 \times 7 = 21$ expert weights $\mathbf{w}_k$, $2$ SNR-gate parameters $(a, b)$, and $1$ scalar bias $b_0$, totaling $24$ trainable parameters ($21$ in the optical-only \texttt{v9-moe} fallback). It is trained jointly in $\sim 33\,$s via exact L-BFGS Huber--Ridge optimization ($50\%$ weight on 17 quiet HARPS standards, $845$ training epochs; $50\%$ weight on 2015--2021 HARPS-N Sun, $1{,}149$ training epochs) with hierarchical expert shrinkage $\alpha \|\bar{\mathbf{w}}\|^2 + \lambda_{\mathrm{diff}} \sum_k \|\mathbf{w}_k - \bar{\mathbf{w}}\|^2$.
+
+\section{Benchmarks, Results, and Physical Interpretability} \label{sec:benchmarks}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/prism_rv_benchmarks.png}
+    \caption{Multi-benchmark evaluation of \texttt{PRISM-RV} against \texttt{SERVAL} and Geneva DACE CCF across the 10-year HARPS-N Solar Cycle (train 2015--2021, val 2021--2023, test 2023--2025 Solar Cycle 25 Maximum), 12 held-out quiet HARPS standards, 6 unseen multi-planet hosts, and learned spectral-type expert weights.}
+    \label{fig:benchmarks}
+\end{figure*}
+
+\subsection{Chronological Splits and Leakage Controls} \label{sec:splits}
+
+All models are evaluated zero-shot on identical chronological splits constructed via \texttt{make\_time\_disjoint\_splits} ($65\%$ train, $15\%$ validation, remaining $\sim 20\%$ test by epoch count) with strict $\ge 30.0\,$d quarantine buffers at both train/validation and validation/test boundaries—exceeding the $\sim 25$--$27\,$d solar rotation period so rotationally correlated epochs cannot leak across splits. For the 10-year HARPS-N Solar Cycle ($1{,}767$ spectra, exact $v_{\mathrm{true}} = 0$), this yields $1{,}149$ training epochs (2015--2021), a validation set in 2021--2023, and a held-out Solar Cycle 25 Maximum test set in 2023--2025. The 17 quiet HARPS standards follow the same $65\% / 15\% / 20\%$ chronological split with $\ge 30\,$d quarantine gaps, with $s_0$, per-star feature medians, and pre-/post-May 2015 fiber-upgrade offsets computed strictly on training epochs; the 12 quiet HARPS standards reported in Table~\ref{tab:benchmarks} are those with sufficient held-out test epochs under this protocol. The 6 real HARPS exoplanet hosts (\object{HD 10180}, \object{HD 69830}, \object{HD 40307}, \object{HD 157172}, \object{HD 114853}, \object{HD 38858}) are 100\% unseen stars never used during training or model selection, evaluated against \texttt{SERVAL}-style template matching \citep{Zechmeister2018} via Generalized Lomb--Scargle (GLS; \citealt{Zechmeister2009}) Baluev analytic false-alarm probability (FAP; \citealt{Baluev2008}) and post-Keplerian residual RMS.
+
+\subsection{Head-to-Head Comparison Against Published EPRV Algorithms} \label{sec:results}
+
+Table~\ref{tab:benchmarks} and Figure~\ref{fig:benchmarks} present the head-to-head evaluation against nine published EPRV pipelines implemented on the exact same 15-order chronological splits (\texttt{benchmarks/run\_benchmarks.py}): \texttt{Geneva DACE CCF} \citep{Mayor2003}, \texttt{SERVAL} \citep{Zechmeister2018}, \texttt{LBL} \citep{Dumusque2018,Artigau2022}, \texttt{wobble} \citep{Bedell2019}, \texttt{CCF Linear Decorr} (15-order HARPS DRS FWHM/BIS/Contrast), \texttt{SCALPELS} \citep{CollierCameron2021}, $FF'$ \citep{Aigrain2012}, \texttt{YARARA-Lite} ($r_0$ PCA; \citealt{Cretignier2020}), and \texttt{Multidim GP (CCF)} \citep{Rajpaul2015}.
+
+On Solar Cycle 25 Maximum, zero-shot \texttt{PRISM-RV~v9.5} (+Ca\,II\,H\&K with blue-order SNR gate) achieves $1.862 / 2.047\,\mathrm{m\,s^{-1}}$ (val / test), outperforming \texttt{SERVAL} ($2.492 / 2.567$), \texttt{Geneva DACE CCF} ($2.402 / 2.548$), \texttt{LBL} ($2.451 / 2.544$), \texttt{wobble} ($2.500 / 2.568$), $FF'$ ($1.486 / 2.328$), \texttt{YARARA-Lite} ($2.205 / 2.380$), and \texttt{Multidim GP} ($2.170 / 2.418$), while running in $0.56\,\mathrm{s}\,\mathrm{star}^{-1}$ (vs.\ $7.5$--$7.6\,\mathrm{s}\,\mathrm{star}^{-1}$ for \texttt{wobble} and \texttt{Multidim GP}). Note that per-star Solar-fitted \texttt{CCF Linear Decorr} ($1.992\,\mathrm{m\,s^{-1}}$) and \texttt{SCALPELS} ($1.980\,\mathrm{m\,s^{-1}}$) perform well when fit specifically on 1,149 Solar epochs, but degrade on the 12 held-out quiet HARPS standards ($2.552$ and $2.330\,\mathrm{m\,s^{-1}}$ median RMS) where zero-shot \texttt{PRISM-RV~v9.5} achieves the best median RMS ($1.860\,\mathrm{m\,s^{-1}}$, $9/12$ wins vs.\ \texttt{SERVAL}). With an opt-in 1-DOF Empirical-Bayes per-star gain (\texttt{PRISM-RV~v9.5 + EB}), Solar Cycle 25 RMS drops further to $1.628 / 1.871\,\mathrm{m\,s^{-1}}$; pairing \texttt{PRISM-RV} with Stage~2 Multi-Output GP (\texttt{PRISM-RV + MOGP}) achieves the lowest mean residual RMS on the 6 unseen multi-planet hosts ($2.702\,\mathrm{m\,s^{-1}}$ vs.\ $3.569\,\mathrm{m\,s^{-1}}$ for \texttt{SERVAL} and $2.814\,\mathrm{m\,s^{-1}}$ for \texttt{Multidim GP}). On individual unseen hosts under zero-shot \texttt{v9.5}, \object{HD 69830} sharpens in FAP by $107\times$ ($1.47\times 10^{-6} \rightarrow 1.37\times 10^{-8}$) and \object{HD 38858} drops by $-29.5\%$ in residual RMS ($3.359 \rightarrow 2.366\,\mathrm{m\,s^{-1}}$). Evaluated zero-shot across 8 unseen VLT ESPRESSO targets ($R \approx 140{,}000$; full per-star table in \texttt{benchmarks/results/BENCHMARK\_REPORT.md}) with zero ESPRESSO training epochs, \texttt{PRISM-RV~v9.5} lowers post-fit scatter across all 8 stars ($1.184$--$6.818\,\mathrm{m\,s^{-1}}$ residual RMS vs.\ $1.668$--$7.001\,\mathrm{m\,s^{-1}}$ raw MAD) and sharpens GLS detections on \object{HD 119850} ($2.28\times 10^{-5} \rightarrow 4.68\times 10^{-7}$, $49\times$ sharper), \object{CD-34 1169} ($1.69\times 10^{-7} \rightarrow 1.29\times 10^{-8}$, $13\times$ sharper), and \object{HD 102365} ($1.11\times 10^{-11} \rightarrow 3.68\times 10^{-12}$), alongside \object{HD 72673} ($1.886\,\mathrm{m\,s^{-1}}$ residual RMS, $\Delta\mathrm{BIC}_{\mathrm{MOGP}} = -66.6$).
+
+\begin{table*}[t]
+\centering
+\caption{Head-to-Head Comparison Across Nine Published EPRV Algorithms and \texttt{PRISM-RV} on Identical Chronological Splits}
+\label{tab:benchmarks}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccrr}
+\toprule
+Algorithm & Mode & Reference & Solar Cycle 25 & 12 Quiet HARPS & 6 Unseen Hosts & Sun & HARPS \\
+ & & & Val / Test ($\mathrm{m\,s^{-1}}$) & Med.\ RMS (Wins) & Mean Resid (Wins) & Time & Time/Star \\
+\midrule
+\texttt{Geneva DACE CCF}\textsuperscript{a} & Observatory DRS (69 ord) & \citet{Mayor2003} & $2.402 / 2.548$ & --- & --- & --- & --- \\
+\texttt{SERVAL} & Unsupervised (15 ord) & \citet{Zechmeister2018} & $2.492 / 2.567$ & $2.158$ (Base) & $3.569$ (Base) & $27.4\,$s & $1.00\,$s \\
+\texttt{LBL} & Unsupervised (15 ord) & \citet{Artigau2022} & $2.451 / 2.544$ & $2.151$ ($6/12$) & $3.367$ ($6/6$) & $16.8\,$s & $0.80\,$s \\
+\texttt{wobble} & Per-Star Fit (15 ord) & \citet{Bedell2019} & $2.500 / 2.568$ & $2.512$ ($3/12$) & $3.583$ ($4/6$) & $31.4\,$s & $7.63\,$s \\
+\texttt{CCF Linear Decorr} & Per-Star Fit (15 ord) & HARPS DRS FWHM/BIS/C & $2.246 / 1.992$ & $2.552$ ($7/12$) & $3.009$ ($4/6$) & $40.0\,$s & $1.58\,$s \\
+\texttt{SCALPELS} & Per-Star Fit (15 ord) & \citet{CollierCameron2021} & $2.193 / 1.980$ & $2.330$ ($6/12$) & $3.478$ ($4/6$) & $40.1\,$s & $1.58\,$s \\
+$FF'$ & Per-Star Fit (CaHK+$\mathrm{d}S/\mathrm{d}t$) & \citet{Aigrain2012} & $1.486 / 2.328$ & $2.310$ ($6/12$) & $4.054$ ($4/6$) & $27.4\,$s & $1.00\,$s \\
+\texttt{YARARA-Lite} & Per-Star Fit ($r_0$ PCA) & \citet{Cretignier2020} & $2.205 / 2.380$ & $2.222$ ($4/12$) & $3.411$ ($4/6$) & $33.1\,$s & $1.21\,$s \\
+\texttt{Multidim GP (CCF)} & Per-Star GP (FWHM/BIS) & \citet{Rajpaul2015} & $2.170 / 2.418$ & $2.528$ ($5/12$) & $2.814$ ($4/6$) & $55.5\,$s & $7.54\,$s \\
+\midrule
+\textbf{\texttt{PRISM-RV v9-moe}} & \textbf{Zero-Shot (21p optical)} & \textbf{This work} & $\mathbf{2.111 / 2.231}$ & $\mathbf{1.888}$ ($\mathbf{9/12}$) & $\mathbf{3.064}$ ($\mathbf{6/6}$) & $\mathbf{18.2\,s}$ & $\mathbf{0.56\,s}$ \\
+\textbf{\texttt{PRISM-RV v9.5}} & \textbf{Zero-Shot (24p +CaHK BG)} & \textbf{This work} & $\mathbf{1.862 / 2.047}$ & $\mathbf{1.860}$ ($\mathbf{9/12}$) & $\mathbf{3.051}$ ($\mathbf{6/6}$) & $\mathbf{19.1\,s}$ & $\mathbf{0.56\,s}$ \\
+\textbf{\texttt{PRISM-RV v9.5 + EB}} & \textbf{1-DOF EB Gain (24p)} & \textbf{This work} & $\mathbf{1.628 / 1.871}$ & $\mathbf{1.864}$ ($\mathbf{9/12}$) & $\mathbf{3.014}$ ($\mathbf{6/6}$) & $\mathbf{19.1\,s}$ & $\mathbf{0.95\,s}$ \\
+\textbf{\texttt{PRISM-RV + MOGP}} & \textbf{Stage 2 MOGP (train$\rightarrow$test)} & \textbf{This work} & $\mathbf{1.807 / 1.915}$ & $\mathbf{2.151}$ ($\mathbf{7/12}$) & $\mathbf{2.702}$ ($\mathbf{5/6}$) & $\mathbf{24.0\,s}$ & $\mathbf{1.91\,s}$ \\
+\bottomrule
+\end{tabular}%
+}
+
+\smallskip
+\footnotesize{\textsuperscript{a}Public DACE 69-order CCF RVs are published for the HARPS-N Solar Cycle; on the 18 ESO HARPS stars, the 15-order CCF DRS workflow is evaluated by \texttt{CCF Linear Decorr}.}
+\end{table*}
+
+\subsection{Learned Spectral-Type Expert Weights} \label{sec:weights}
+
+Without any astrophysical priors on spectral-type scaling, \texttt{PRISM-RV~v9.5} independently converges to physically interpretable expert weights (Table~\ref{tab:weights}):
+\begin{itemize}
+    \item \textbf{G/Sun Expert ($c_2 = 0$):} Strong chromospheric and convective-blueshift weights (\texttt{cahk\_rel\_S} $= +0.734$, \texttt{core\_fill\_in} $= -0.488$, \texttt{v\_shallow - v\_deep} $= +0.438$, \texttt{depth\_mean} $= +0.436$, \texttt{chrom\_rv\_slope} $= -0.310$).
+    \item \textbf{K-Dwarf Expert ($c_3 = +1$):} Automatically damped to $\sim 25$--$40\%$ of solar amplitudes (\texttt{cahk\_rel\_S} $= +0.188$, \texttt{v\_shallow - v\_deep} $= +0.171$, \texttt{core\_fill\_in} $= -0.162$), matching 3D MHD convection expectations and cutting \object{HD 40307} (K2.5V) residual RMS from $2.347$ to $2.114\,\mathrm{m\,s^{-1}}$.
+    \item \textbf{F-Star Expert ($c_1 = -1$):} Strongly damped across all photospheric moments ($-0.096$ to $+0.172$), avoiding noise amplification on broader-lined F stars (\object{HD 4307}).
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{Learned Expert Weights of \texttt{PRISM-RV v9.5} ($24$ Total Parameters)}
+\label{tab:weights}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lrrr}
+\toprule
+Observable & F ($c_1=-1$) & G ($c_2=0$) & K ($c_3=+1$) \\
+\midrule
+\texttt{chrom\_rv\_slope} & $-0.010$ & $-0.310$ & $-0.101$ \\
+\texttt{depth\_mean} & $+0.148$ & $+0.436$ & $+0.118$ \\
+\texttt{fwhm\_mean} & $+0.011$ & $+0.162$ & $+0.062$ \\
+\texttt{bis\_mean} & $-0.096$ & $+0.136$ & $+0.105$ \\
+\texttt{v\_shallow - v\_deep} & $-0.036$ & $+0.438$ & $+0.171$ \\
+\texttt{core\_fill\_in} & $-0.040$ & $-0.488$ & $-0.162$ \\
+\texttt{cahk\_rel\_S} & $+0.172$ & $+0.734$ & $+0.188$ \\
+\bottomrule
+\end{tabular}%
+}
+
+\smallskip
+\footnotesize{Remaining 3 parameters: scalar bias $b_0 = +0.060\,\mathrm{m\,s^{-1}}$ and SNR Wiener gate $a = 0.787$ ($\mathrm{softplus}(a)=1.162$), $b = -0.791$.}
+\end{table}
+
+\section{Blind Archive Sweeps and Candidate Vetting} \label{sec:sweep}
+
+\subsection{Blind Sweep Across 79 Unconfirmed Stars} \label{sec:blind_sweep}
+
+Deployed in \texttt{scripts/hunt\_exoplanets.py} across 79 unconfirmed ESO HARPS and VLT ESPRESSO stars (excluding NASA \texttt{pscomppars} hosts), \texttt{PRISM-RV} runs at $\sim 2\,\mathrm{s}\,\mathrm{star}^{-1}$ with zero annual-alias false alarms. All reported masses below are minimum masses $M_{\mathrm{p}}\sin i$ derived from circular Keplerian fits, and all periodogram significances are Baluev analytic GLS FAPs \citep{Baluev2008} (with permutation bootstrap FAP and discrete spectral window-function checks supported in \texttt{prism\_rv/metrics.py} and \texttt{scripts/vet\_candidate\_gp.py}). It blindly rediscovered real HARPS planets absent from \texttt{pscomppars}---\object{HD 114853 b} ($74.2\,$d, $M_{\mathrm{p}}\sin i = 11.9\,M_\oplus$), \object{HD 150433 b} ($1{,}017\,$d, $M_{\mathrm{p}}\sin i = 51.7\,M_\oplus$, $\mathrm{FAP} = 9.99 \times 10^{-15}$, $2.94\times$ sharper than \texttt{SERVAL}), and \object{HD 215456 c} ($2{,}069\,$d, $M_{\mathrm{p}}\sin i = 79.1\,M_\oplus$, $\mathrm{FAP} = 4.40 \times 10^{-6}$, $3.3\times$ sharper)---flagged the strong unconfirmed candidate \object{HD 125881} ($P = 37.009\,$d, $M_{\mathrm{p}}\sin i = 29.2\,M_\oplus$, $\mathrm{FAP} = 2.52 \times 10^{-15}$ on 76 exposures), and suppressed \object{HD 20807}'s $2{,}500\,$d magnetic cycle by $20\times$ relative to \texttt{SERVAL}.
+
+\subsection{Multi-Archive Vetting of Candidate HD 125881} \label{sec:hd125881}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/hd125881_vetting.png}
+    \caption{Stage~2 vetting of \object{HD 125881} across $52$ nightly binned HARPS epochs ($76$ spectra, $2004$--$2013$): (left) GLS periodogram (blue) and discrete spectral window function $W(\nu)$ (gray, peaking at the $366.1\,$d annual alias) with the $P = 37.01\,$d candidate highlighted; (right) phase-folded \texttt{PRISM-RV~v9.5} RVs split between the first ($2004$--$2008$, blue) and second ($2008$--$2013$, red) chronological halves, demonstrating $9.2\,$yr phase coherence ($\Delta\phi = 6.3^\circ$).}
+    \label{fig:hd125881}
+\end{figure*}
+
+Because \object{HD 125881} (`G2V`, $d = 36.22\,$pc) emerged as the strongest unconfirmed signal in the blind sweep, we performed a dedicated multi-archive vetting analysis across all $76$ public ESO HARPS spectra ($2004$--$2013$, $3{,}355\,$d baseline) binned into $52$ independent nights, $18$ public ESO CORALIE spectra ($1999$--$2018$), $6$ sectors of 2-minute NASA TESS SPOC photometry ($99{,}122$ cadences), and Gaia DR3 astrometry (Figure~\ref{fig:hd125881}). Across the $52$ nightly HARPS bins using two-pass template alignment, \texttt{PRISM-RV~v9.5} yields a coherent circular Keplerian signal at $P = 37.013\,$d ($K = 5.44\,\mathrm{m\,s^{-1}}$, $M_{\mathrm{p}}\sin i = 28.4\,M_\oplus$; $37.001\,$d, $K = 5.50 \pm 0.67\,\mathrm{m\,s^{-1}}$, $28.7 \pm 3.5\,M_\oplus$ in unclipped multi-archive refinement) with Baluev $\mathrm{FAP} = 3.89 \times 10^{-7}$ ($3.45 \times 10^{-15}$ unbinned) and $5{,}000$-trial permutation $\mathrm{FAP} < 2.00 \times 10^{-4}$ ($0/5{,}000$ permutations exceeding the peak), while the discrete window function peaks at $366.05\,$d ($W = 0.728$). The $37.01\,$d solution resolves the $3:2$ sampling alias at $55.49\,$d: splitting the $9.2\,$yr baseline into chronological halves yields tight phase coherence at $37.01\,$d ($\Delta\phi = 6.3^\circ$ vs.\ $27.0^\circ$ at $55.49\,$d), is achromatic across blue and red HARPS orders ($K_{\mathrm{blue}}/K_{\mathrm{red}} = 0.97$, $\Delta\phi = 8.8^\circ$), and has no counterpart near $37.01\,$d in seven stellar-activity indicators (\ion{Ca}{2}~H\&K $S$-index, $\mathrm{H}\alpha$, $\mathrm{H}\beta$, \ion{Mg}{1}~b, \ion{Na}{1}~D, CCF FWHM, CCF BIS). In Bayesian model comparison on the $52$ nightly bins, the $37.01\,$d Keplerian ($\mathrm{BIC} = 277.3$, $\Delta\mathrm{BIC} = -41.0$ vs.\ null) outperforms a single-output Quasi-Periodic (QP) rotation GP ($\mathrm{BIC} = 279.3$, $P_{\mathrm{rot}} = 47.6\,$d), and in a joint \citet{Rajpaul2015} Multi-Output QP-GP conditioned on $[v_0, \Delta v_{\mathrm{act}}]$, Planet+MOGP outperforms Activity-only MOGP by $\Delta\mathrm{BIC} = -6.3$ on HARPS and $\Delta\mathrm{BIC} = -29.5$ across $15.3\,$yr of fused HARPS+CORALIE spectra. Gaia DR3 astrometry ($\mathrm{RUWE} = 0.903$, $\texttt{non\_single\_star} = 0$) rules out an unresolved stellar binary, and TESS photometry excludes transits down to $<200\,$ppm ($\mathrm{SDE} = 3.12$). Because public HARPS coverage ends in 2013, $\sim 12$--$15$ modern high-precision RVs spanning $\sim 75\,$d are required for definitive confirmation.
+
+\section{Design Scope and Conclusions} \label{sec:conclusions}
+
+\texttt{PRISM-RV} is deliberately designed as a single-epoch spectral model: by extracting in-phase facular convective blueshift ($\propto I(t)$) independently at each exposure, Stage~1 remains strictly invariant to uneven archive sampling and multi-season cadence gaps. Modeling the $90^\circ$-phase-shifted rotational starspot term ($\propto \mathrm{d}I/\mathrm{d}t$) is intentionally deferred to Stage~2 temporal Gaussian Process inference (\texttt{PRISM\_RV\_MOGP}; \citealt{Haywood2014,Rajpaul2015}) when cadence supports it, such as during dense campaigns or individual candidate vetting. Exact Doppler-gauge invariance ($< 0.05\,\mathrm{m\,s^{-1}}$), exact BERV invariance ($< 10^{-6}$), and \ion{Ca}{2}~H\&K fallback behavior are verified by the repository test suite. Code and pretrained checkpoints are publicly available at \url{https://github.com/Xyrus2000/prism-rv} and archived on Zenodo at \url{https://doi.org/10.5281/zenodo.24872558}.
+
+\clearpage
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

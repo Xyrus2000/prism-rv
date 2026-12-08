@@ -1,0 +1,244 @@
+\begin{thebibliography}{18}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[{Aigrain} et~al.(2012){Aigrain}, {Pont}, and {Zucker}]{Aigrain2012}
+S.~{Aigrain}, F.~{Pont}, and S.~{Zucker}.
+\newblock {A simple method to estimate radial velocity variations due to
+  starspots using photometry}.
+\newblock \emph{\mnras}, 419:\penalty0 3147--3158, 2012.
+\newblock \doi{10.1111/j.1365-2966.2011.19960.x}.
+
+\bibitem[{Artigau} et~al.(2022){Artigau}, {Cadieux}, {Cook}, {Doyon}, {Thomas},
+  {Martioli}, {Vandal}, {Donati}, {Cloutier}, {Moutou}, and
+  {H{\'e}brard}]{Artigau2022}
+{\'E}.~{Artigau}, C.~{Cadieux}, N.~J. {Cook}, R.~{Doyon}, N.~{Thomas},
+  E.~{Martioli}, T.~{Vandal}, J.-F. {Donati}, R.~{Cloutier}, C.~{Moutou}, and
+  G.~{H{\'e}brard}.
+\newblock {Line-by-line Velocity Measurements: An Outlier-resistant Method for
+  Precision Velocimetry}.
+\newblock \emph{\aj}, 164:\penalty0 84, 2022.
+\newblock \doi{10.3847/1538-3881/ac7ce6}.
+
+\bibitem[{Baluev}(2008)]{Baluev2008}
+R.~V. {Baluev}.
+\newblock {Assessing the statistical significance of periodogram peaks}.
+\newblock \emph{\mnras}, 385:\penalty0 1279--1285, 2008.
+\newblock \doi{10.1111/j.1365-2966.2008.12689.x}.
+
+\bibitem[{Bedell} et~al.(2019){Bedell}, {Hogg}, {Luger}, {Montet}, and
+  {Rice}]{Bedell2019}
+M.~{Bedell}, D.~W. {Hogg}, R.~{Luger}, B.~T. {Montet}, and M.~{Rice}.
+\newblock {WOBBLE: A Data-driven Analysis Technique for Time-series Stellar
+  Spectra}.
+\newblock \emph{\aj}, 158:\penalty0 164, 2019.
+\newblock \doi{10.3847/1538-3881/ab40a7}.
+
+\bibitem[{Collier Cameron} et~al.(2019){Collier Cameron}, {Mortier},
+  {Phillips}, {Dumusque}, {Haywood}, {Langellier}, {Watson}, {Cegla}, {Costes},
+  {Charbonneau}, {Coffinet}, {Latham}, {Lopez-Morales}, {Malavolta},
+  {Maldonado}, {Micela}, {Milbourne}, {Molinari}, {Saar}, {Thompson}, {Udry},
+  and {Walsworth}]{CollierCameron2019}
+A.~{Collier Cameron}, A.~{Mortier}, D.~{Phillips}, X.~{Dumusque}, R.~D.
+  {Haywood}, N.~{Langellier}, C.~A. {Watson}, H.~M. {Cegla}, J.~{Costes},
+  D.~{Charbonneau}, A.~{Coffinet}, D.~W. {Latham}, M.~{Lopez-Morales},
+  L.~{Malavolta}, J.~{Maldonado}, G.~{Micela}, T.~{Milbourne}, E.~{Molinari},
+  S.~H. {Saar}, S.~{Thompson}, S.~{Udry}, and R.~{Walsworth}.
+\newblock {Three years of Sun-as-a-star radial-velocity observations on the
+  approach to solar minimum}.
+\newblock \emph{\mnras}, 487:\penalty0 1082--1100, 2019.
+\newblock \doi{10.1093/mnras/stz1215}.
+
+\bibitem[{Collier Cameron} et~al.(2021){Collier Cameron}, {Ford}, {Shahaf},
+  {Aigrain}, {Dumusque}, {Haywood}, {Mortier}, {Phillips}, {Buchhave},
+  {Cecconi}, {Cegla}, {Cosentino}, {Ghedina}, {Gonzalez}, {Latham},
+  {L{\'o}pez-Morales}, {Malavolta}, {Maldonado}, {Micela}, {Molinari}, {Pepe},
+  {Piotto}, {Poretti}, {Rice}, {Sasselov}, {S{\'e}gransan}, {Sozzetti},
+  {Thompson}, {Udry}, and {Watson}]{CollierCameron2021}
+A.~{Collier Cameron}, E.~B. {Ford}, S.~{Shahaf}, S.~{Aigrain}, X.~{Dumusque},
+  R.~D. {Haywood}, A.~{Mortier}, D.~F. {Phillips}, L.~{Buchhave}, M.~{Cecconi},
+  H.~M. {Cegla}, R.~{Cosentino}, A.~{Ghedina}, M.~{Gonzalez}, D.~W. {Latham},
+  M.~{L{\'o}pez-Morales}, L.~{Malavolta}, J.~{Maldonado}, G.~{Micela},
+  E.~{Molinari}, F.~{Pepe}, G.~{Piotto}, E.~{Poretti}, K.~{Rice},
+  D.~{Sasselov}, D.~{S{\'e}gransan}, A.~{Sozzetti}, S.~J. {Thompson},
+  S.~{Udry}, and C.~A. {Watson}.
+\newblock {Separating planetary reflex Doppler shifts from line-profile
+  variations in the Sun-as-a-star spectrum}.
+\newblock \emph{\mnras}, 505:\penalty0 1699--1717, 2021.
+\newblock \doi{10.1093/mnras/stab1323}.
+
+\bibitem[{Cosentino} et~al.(2012){Cosentino}, {Lovis}, {Pepe}, {Collier
+  Cameron}, {Latham}, {Molinari}, {Udry}, {Bezawada}, {Black}, {Born},
+  {Buchschacher}, {Charbonneau}, {Figueira}, {Fleury}, {Galli}, {Gallie},
+  {Gao}, {Ghedina}, {Gonzalez}, {Gonzalez}, {Guerra}, {Henry}, {Horne},
+  {Hughes}, {Kelly}, {Lodi}, {Lunney}, {Maire}, {Mayor}, {Micela}, {Ordway},
+  {Peacock}, {Phillips}, {Piotto}, {Pollacco}, {Queloz}, {Rice}, {Riverol},
+  {Riverol}, {San Juan}, {Sasselov}, {Segransan}, {Sozzetti}, {Sosnowska},
+  {Stobie}, {Szentgyorgyi}, {Vick}, and {Weber}]{Cosentino2012}
+R.~{Cosentino}, C.~{Lovis}, F.~{Pepe}, A.~{Collier Cameron}, D.~W. {Latham},
+  E.~{Molinari}, S.~{Udry}, N.~{Bezawada}, M.~{Black}, A.~{Born},
+  N.~{Buchschacher}, D.~{Charbonneau}, P.~{Figueira}, M.~{Fleury}, A.~{Galli},
+  A.~{Gallie}, X.~{Gao}, A.~{Ghedina}, C.~{Gonzalez}, M.~{Gonzalez},
+  J.~{Guerra}, D.~{Henry}, K.~{Horne}, I.~{Hughes}, D.~{Kelly}, M.~{Lodi},
+  D.~{Lunney}, C.~{Maire}, M.~{Mayor}, G.~{Micela}, M.~P. {Ordway},
+  J.~{Peacock}, D.~{Phillips}, G.~{Piotto}, D.~{Pollacco}, D.~{Queloz},
+  K.~{Rice}, C.~{Riverol}, L.~{Riverol}, J.~{San Juan}, D.~{Sasselov},
+  D.~{Segransan}, A.~{Sozzetti}, D.~{Sosnowska}, B.~{Stobie},
+  A.~{Szentgyorgyi}, A.~{Vick}, and L.~{Weber}.
+\newblock {HARPS-N: the new planet hunter at TNG}.
+\newblock In \emph{Ground-based and Airborne Instrumentation for Astronomy IV},
+  volume 8446 of \emph{Society of Photo-Optical Instrumentation Engineers
+  (SPIE) Conference Series}, page 84461V, 2012.
+\newblock \doi{10.1117/12.925738}.
+
+\bibitem[{Cretignier} et~al.(2021){Cretignier}, {Dumusque}, {Allart}, {Pepe},
+  and {Lovis}]{Cretignier2020}
+M.~{Cretignier}, X.~{Dumusque}, R.~{Allart}, F.~{Pepe}, and C.~{Lovis}.
+\newblock {YARARA: Significant improvement in RV precision through
+  post-processing of spectral time series}.
+\newblock \emph{\aap}, 653:\penalty0 A43, 2021.
+\newblock \doi{10.1051/0004-6361/202140986}.
+
+\bibitem[{Dumusque}(2018)]{Dumusque2018}
+X.~{Dumusque}.
+\newblock {Measuring precise radial velocities on individual spectral lines. I.
+  Validation of the method on HARPS data}.
+\newblock \emph{\aap}, 620:\penalty0 A47, 2018.
+\newblock \doi{10.1051/0004-6361/201833795}.
+
+\bibitem[{Dumusque} et~al.(2021){Dumusque}, {Cretignier}, {Sosnowska},
+  {Buchschacher}, {Lovis}, {Phillips}, {Pepe}, {Alesina}, {Buchhave},
+  {Burnier}, {Cecconi}, {Cegla}, {Cloutier}, {Collier Cameron}, {Cosentino},
+  {Ghedina}, {Gonzalez}, {Haywood}, {Latham}, {Lodi}, {L{\'o}pez-Morales},
+  {Maldonado}, {Malavolta}, {Micela}, {Molinari}, {Mortier}, {P{\'e}rez
+  Ventura}, {Pinamonti}, {Poretti}, {Rice}, {Riverol}, {Riverol}, {San Juan},
+  {S{\'e}gransan}, {Sozzetti}, {Thompson}, {Udry}, and
+  {Walsworth}]{Dumusque2021}
+X.~{Dumusque}, M.~{Cretignier}, D.~{Sosnowska}, N.~{Buchschacher}, C.~{Lovis},
+  D.~F. {Phillips}, F.~{Pepe}, F.~{Alesina}, L.~A. {Buchhave}, J.~{Burnier},
+  M.~{Cecconi}, H.~M. {Cegla}, R.~{Cloutier}, A.~{Collier Cameron},
+  R.~{Cosentino}, A.~{Ghedina}, M.~{Gonzalez}, R.~D. {Haywood}, D.~W. {Latham},
+  M.~{Lodi}, M.~{L{\'o}pez-Morales}, J.~{Maldonado}, L.~{Malavolta},
+  G.~{Micela}, E.~{Molinari}, A.~{Mortier}, H.~{P{\'e}rez Ventura},
+  M.~{Pinamonti}, E.~{Poretti}, K.~{Rice}, L.~{Riverol}, C.~{Riverol}, J.~{San
+  Juan}, D.~{S{\'e}gransan}, A.~{Sozzetti}, S.~J. {Thompson}, S.~{Udry}, and
+  R.~C. {Walsworth}.
+\newblock {Three years of HARPS-N high-resolution spectroscopy and precise
+  radial velocity data for the Sun}.
+\newblock \emph{\aap}, 648:\penalty0 A103, 2021.
+\newblock \doi{10.1051/0004-6361/202039350}.
+
+\bibitem[{Haywood} et~al.(2014){Haywood}, {Collier Cameron}, {Queloz},
+  {Barros}, {Deleuil}, {Fares}, {Gillon}, {Lanza}, {Lovis}, {Moutou}, {Pepe},
+  {Pollacco}, {Santernes}, {S{\'e}gransan}, and {Unruh}]{Haywood2014}
+R.~D. {Haywood}, A.~{Collier Cameron}, D.~{Queloz}, S.~C.~C. {Barros},
+  M.~{Deleuil}, R.~{Fares}, M.~{Gillon}, A.~F. {Lanza}, C.~{Lovis},
+  C.~{Moutou}, F.~{Pepe}, D.~{Pollacco}, A.~{Santernes}, D.~{S{\'e}gransan},
+  and Y.~C. {Unruh}.
+\newblock {Planets and stellar activity: hide and seek in the CoRoT-7 system}.
+\newblock \emph{\mnras}, 443:\penalty0 2517--2531, 2014.
+\newblock \doi{10.1093/mnras/stu1320}.
+
+\bibitem[{Mayor} et~al.(2003){Mayor}, {Pepe}, {Queloz}, {Bouchy}, {Rupprecht},
+  {Lo Curto}, {Avila}, {Benz}, {Bertaux}, {Bonfils}, {Dall}, {Dekker},
+  {Delabre}, {Eckert}, {Fleury}, {Gilliotte}, {Gojak}, {Guzman}, {Kohler},
+  {Lizon}, {Longinotti}, {Lovis}, {Megevand}, {Pasquini}, {Reyes}, {Sivan},
+  {Sosnowska}, {Soto}, {Udry}, {van Kesteren}, {Weber}, and
+  {Weilenmann}]{Mayor2003}
+M.~{Mayor}, F.~{Pepe}, D.~{Queloz}, F.~{Bouchy}, G.~{Rupprecht}, G.~{Lo Curto},
+  G.~{Avila}, W.~{Benz}, J.-L. {Bertaux}, X.~{Bonfils}, T.~{Dall}, H.~{Dekker},
+  B.~{Delabre}, W.~{Eckert}, M.~{Fleury}, A.~{Gilliotte}, D.~{Gojak}, J.~C.
+  {Guzman}, D.~{Kohler}, J.-L. {Lizon}, A.~{Longinotti}, C.~{Lovis},
+  D.~{Megevand}, L.~{Pasquini}, J.~{Reyes}, J.-P. {Sivan}, D.~{Sosnowska},
+  R.~{Soto}, S.~{Udry}, A.~{van Kesteren}, L.~{Weber}, and U.~{Weilenmann}.
+\newblock {Setting New Standards with HARPS}.
+\newblock \emph{The Messenger}, 114:\penalty0 20--24, December 2003.
+
+\bibitem[{Meunier} et~al.(2010){Meunier}, {Desort}, and
+  {Lagrange}]{Meunier2010}
+N.~{Meunier}, M.~{Desort}, and A.-M. {Lagrange}.
+\newblock {Using the Sun to estimate Earth-like planet detection capabilities.
+  II. Impact of plages}.
+\newblock \emph{\aap}, 512:\penalty0 A39, 2010.
+\newblock \doi{10.1051/0004-6361/200913551}.
+
+\bibitem[{Pepe} et~al.(2021){Pepe}, {Cristiani}, {Rebolo}, {Santos}, {Dekker},
+  {Cabral}, {Di Marcantonio}, {Figueira}, {Lo Curto}, {Lovis}, {Mayor},
+  {M{\'e}gevand}, {Molaro}, {Riva}, {Zapatero Osorio}, {Amate}, {Manescau},
+  {Pasquini}, {Zerbi}, {Adibekyan}, {Abreu}, {Affolter}, {Alibert}, {Aliverti},
+  {Allart}, {Allende Prieto}, {{\'A}lvarez}, {Alves}, {Avila}, {Baldini},
+  {Bandy}, {Barros}, {Benz}, {Bianco}, {Borsa}, {Bourrier}, {Bouchy}, {Broeg},
+  {Calderone}, {Cirami}, {Coelho}, {Conconi}, {Coretti}, {Cumani}, {Cupani},
+  {D'Odorico}, {Damasso}, {Deiries}, {Delabre}, {Demangeon}, {Dumusque},
+  {Ehrenreich}, {Faria}, {Fragoso}, {Genolet}, {Genoni}, {G{\'e}nova Santos},
+  {Gonz{\'a}lez Hern{\'a}ndez}, {Hughes}, {Iwert}, {Kerber}, {Knudstrup},
+  {Landoni}, {Lavie}, {Lillo-Box}, {Lizon}, {Maire}, {Martins}, {Megevand},
+  {Monteiro}, {Mor{\'e}}, {Mordasini}, {Oggioni}, {Oliveira}, {Oshagh},
+  {Pall{\'e}}, {Pariani}, {Poretti}, {Rasilla}, {Redaelli}, {Santana Tschudi},
+  {Santin}, {Santos}, {S{\'e}gransan}, {Schmidt}, {Segovia}, {Sosnowska},
+  {Sozzetti}, {Sousa}, {Span{\`o}}, {Su{\'a}rez Mascare{\~n}o}, {Tabernero},
+  {Tenegi}, {Udry}, and {Zanutta}]{Pepe2021}
+F.~{Pepe}, S.~{Cristiani}, R.~{Rebolo}, N.~C. {Santos}, H.~{Dekker},
+  A.~{Cabral}, P.~{Di Marcantonio}, P.~{Figueira}, G.~{Lo Curto}, C.~{Lovis},
+  M.~{Mayor}, D.~{M{\'e}gevand}, P.~{Molaro}, M.~{Riva}, M.~R. {Zapatero
+  Osorio}, M.~{Amate}, A.~{Manescau}, L.~{Pasquini}, F.~M. {Zerbi},
+  V.~{Adibekyan}, M.~{Abreu}, M.~{Affolter}, Y.~{Alibert}, M.~{Aliverti},
+  R.~{Allart}, C.~{Allende Prieto}, D.~{{\'A}lvarez}, D.~{Alves}, G.~{Avila},
+  V.~{Baldini}, T.~{Bandy}, S.~C.~C. {Barros}, W.~{Benz}, A.~{Bianco},
+  F.~{Borsa}, V.~{Bourrier}, F.~{Bouchy}, C.~{Broeg}, G.~{Calderone},
+  R.~{Cirami}, J.~{Coelho}, P.~{Conconi}, I.~{Coretti}, C.~{Cumani},
+  G.~{Cupani}, V.~{D'Odorico}, M.~{Damasso}, S.~{Deiries}, B.~{Delabre},
+  O.~D.~S. {Demangeon}, X.~{Dumusque}, D.~{Ehrenreich}, J.~P. {Faria},
+  A.~{Fragoso}, L.~{Genolet}, M.~{Genoni}, R.~{G{\'e}nova Santos}, J.~I.
+  {Gonz{\'a}lez Hern{\'a}ndez}, I.~{Hughes}, O.~{Iwert}, F.~{Kerber},
+  J.~{Knudstrup}, M.~{Landoni}, B.~{Lavie}, J.~{Lillo-Box}, J.-L. {Lizon},
+  C.~{Maire}, C.~J.~A.~P. {Martins}, D.~{Megevand}, M.~A. {Monteiro},
+  C.~{Mor{\'e}}, C.~{Mordasini}, L.~{Oggioni}, A.~{Oliveira}, M.~{Oshagh},
+  E.~{Pall{\'e}}, G.~{Pariani}, E.~{Poretti}, J.~L. {Rasilla}, E.~{Redaelli},
+  S.~{Santana Tschudi}, P.~{Santin}, P.~{Santos}, D.~{S{\'e}gransan}, T.~M.
+  {Schmidt}, A.~{Segovia}, D.~{Sosnowska}, A.~{Sozzetti}, S.~G. {Sousa},
+  P.~{Span{\`o}}, A.~{Su{\'a}rez Mascare{\~n}o}, H.~{Tabernero}, F.~{Tenegi},
+  S.~{Udry}, and A.~{Zanutta}.
+\newblock {ESPRESSO at VLT. On-sky performance and first results}.
+\newblock \emph{\aap}, 645:\penalty0 A96, 2021.
+\newblock \doi{10.1051/0004-6361/202038306}.
+
+\bibitem[{Rajpaul} et~al.(2015){Rajpaul}, {Aigrain}, {Osborne}, {Reece}, and
+  {Roberts}]{Rajpaul2015}
+V.~{Rajpaul}, S.~{Aigrain}, M.~A. {Osborne}, S.~{Reece}, and S.~{Roberts}.
+\newblock {A Gaussian process framework for modelling stellar activity signals
+  in radial velocity data}.
+\newblock \emph{\mnras}, 452:\penalty0 2269--2291, 2015.
+\newblock \doi{10.1093/mnras/stv1428}.
+
+\bibitem[{Vaughan} et~al.(1978){Vaughan}, {Preston}, and {Wilson}]{Vaughan1978}
+A.~H. {Vaughan}, G.~W. {Preston}, and O.~C. {Wilson}.
+\newblock {Flux measurements of Ca II H and K emission}.
+\newblock \emph{\pasp}, 90:\penalty0 267--274, 1978.
+\newblock \doi{10.1086/130324}.
+
+\bibitem[{Zechmeister} and {K{\"u}rster}(2009)]{Zechmeister2009}
+M.~{Zechmeister} and M.~{K{\"u}rster}.
+\newblock {The generalised Lomb-Scargle periodogram. A new formalism for the
+  floating-mean and Keplerian periodograms}.
+\newblock \emph{\aap}, 496:\penalty0 577--584, 2009.
+\newblock \doi{10.1051/0004-6361:200811296}.
+
+\bibitem[{Zechmeister} et~al.(2018){Zechmeister}, {Reiners}, {Amado}, {Azzaro},
+  {Bauer}, {B{\'e}jar}, {Caballero}, {Guenther}, {Hagen}, {Jeffers},
+  {Kaminski}, {K{\"u}rster}, {Launhardt}, {Montes}, {Morales}, {Quirrenbach},
+  {Reffert}, {Ribas}, {Seifert}, {Tal-Or}, and {Wolthoff}]{Zechmeister2018}
+M.~{Zechmeister}, A.~{Reiners}, P.~J. {Amado}, M.~{Azzaro}, F.~F. {Bauer},
+  V.~J.~S. {B{\'e}jar}, J.~A. {Caballero}, E.~W. {Guenther}, H.-J. {Hagen},
+  S.~V. {Jeffers}, A.~{Kaminski}, M.~{K{\"u}rster}, R.~{Launhardt},
+  D.~{Montes}, J.~C. {Morales}, A.~{Quirrenbach}, S.~{Reffert}, I.~{Ribas},
+  W.~{Seifert}, L.~{Tal-Or}, and V.~{Wolthoff}.
+\newblock {Spectrum radial velocity analyser (SERVAL). High-precision radial
+  velocities and two alternative spectral indicators}.
+\newblock \emph{\aap}, 609:\penalty0 A12, 2018.
+\newblock \doi{10.1051/0004-6361/201731483}.
+
+\end{thebibliography}
