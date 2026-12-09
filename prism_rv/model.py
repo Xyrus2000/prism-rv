@@ -66,6 +66,8 @@ class PhysicsInvariantRVModel(nn.Module):
         dropout: float = 0.2,
         use_teff_conditioning: bool = False,
         snr_gate_ref: float = 0.0,
+        adaptive_depth_bins: bool = True,
+        gn_iters: int = 2,
     ) -> None:
         super().__init__()
         self.grid = grid
@@ -74,6 +76,8 @@ class PhysicsInvariantRVModel(nn.Module):
         self.edge_trim = int(edge_trim)
         self.use_teff_conditioning = bool(use_teff_conditioning)
         self.snr_gate_ref = float(snr_gate_ref)
+        self.adaptive_depth_bins = bool(adaptive_depth_bins)
+        self.gn_iters = max(int(gn_iters), 2)
 
         tpl = template_init.to(dtype=torch.float32)
         if tpl.ndim == 1:
@@ -123,6 +127,18 @@ class PhysicsInvariantRVModel(nn.Module):
     def _compute_template_derivatives(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """Compute exact finite-difference velocity derivatives of ``stellar_template``:
         ``(d0_depth, d1, d2, d3_orth)``, all shape ``[1, O, L]`` in ``float64``.
+
+        Science intuition:
+          - ``d1`` (1st derivative): a pure Doppler shift (planet OR starspot) moves the
+            spectrum along ``d1``.
+          - ``d2`` (2nd derivative): changes in line width (FWHM, e.g. magnetic Zeeman
+            broadening or PSF changes) project onto ``d2``.
+          - ``d3_orth`` (3rd derivative, orthogonalized to ``d1``): line asymmetry (BIS,
+            caused by starspots/faculae distorting convective blueshift). Gram-Schmidt
+            orthogonalization against ``d1`` guarantees a true planet shift never leaks
+            into the asymmetry indicator.
+          - ``d0_depth`` (1 - s0): overall line-depth/contrast changes (temperature changes
+            from dark spots or bright faculae).
         """
         # Step size dv = 250 m/s (~0.3 px) gives clean 2nd & 3rd derivatives without noise amplification
         dv1 = 5.0
@@ -219,10 +235,18 @@ class PhysicsInvariantRVModel(nn.Module):
         blaze = self._fit_blaze(ratio, dq_mask)
         deblazed = clean_in / torch.clamp(blaze, min=0.5)
 
+        # Initial Gauss-Newton RV estimate (v0): aligns each observation to the frozen template.
+        # On high-res optical FGK stars, 2 iterations suffice; on red-optical M dwarfs with
+        # shifting Earth-atmosphere (telluric) absorption lines, gn_iters=6-8 allows the
+        # 4-sigma outlier clip on iterations >= 1 to reject telluric lines and converge cleanly.
         d0_depth, d1, d2, d3_orth = self._compute_template_derivatives()
-        v0 = self._initial_gauss_newton_rv(deblazed, sigma_flux, dq_mask, d1, num_iters=2)
+        v0 = self._initial_gauss_newton_rv(deblazed, sigma_flux, dq_mask, d1, num_iters=self.gn_iters)
 
-        # Exact Doppler-gauge-invariant zero-RV residual r_0
+        # Exact Doppler-gauge-invariant zero-RV residual r_0:
+        # Shifting the observation BACK by -v0 removes ALL pure Doppler motion (both planets
+        # and systemic velocity v_sys). Whatever remains in r_0 is strictly line-shape
+        # distortion (stellar activity, PSF/LSF drift, tellurics) — making the downstream
+        # activity model mathematically blind to planets.
         deblazed_rest = fourier_doppler_shift_1d(deblazed, -v0, self.grid)
         r0 = (deblazed_rest - self.stellar_template).to(torch.float64)
 
@@ -270,7 +294,22 @@ class PhysicsInvariantRVModel(nn.Module):
         # Shallow lines form deep in the photosphere (strong convective blueshift); deep lines form high (weak CB).
         # Thus (v_shallow - v_deep) is 100% blind to planets and directly tracks facular convective suppression!
         tpl_depth = (1.0 - self.stellar_template[..., sl].to(torch.float64))  # [1, O, L_sl]
-        depth_edges = ((0.03, 0.18), (0.18, 0.35), (0.35, 0.60), (0.60, 2.00))
+        if self.adaptive_depth_bins:
+            # Lower-resolution spectrographs (e.g. SOPHIE R=40k-75k, ELODIE R=42k) smear
+            # narrow absorption lines out so their peak depths shrink while total area
+            # (equivalent width) stays constant. Scaling the bin edges by the template's
+            # 98th-percentile depth keeps all 4 shallow-to-deep bins populated across
+            # instruments, while leaving HARPS/ESPRESSO (p98 >= 0.70) at scale = 1.0.
+            p98_depth = float(torch.quantile(tpl_depth.reshape(-1), 0.98).item())
+            d_scale = float(np.clip(p98_depth / 0.70, 0.35, 1.0))
+        else:
+            d_scale = 1.0
+        depth_edges = (
+            (0.03 * d_scale, 0.18 * d_scale),
+            (0.18 * d_scale, 0.35 * d_scale),
+            (0.35 * d_scale, 0.60 * d_scale),
+            (0.60 * d_scale, 2.00),
+        )
         d_dv_list, d_con_list, d_fwhm_list, d_bis_list = [], [], [], []
         d0_sl = d0_depth[..., sl]
         d1_sl = d1[..., sl]

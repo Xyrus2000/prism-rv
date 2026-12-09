@@ -51,3 +51,17 @@ Outputs:
 | **`PRISM_RV_v95`** | **Zero-Shot (24p +CaHK BG)** | **`1.862 / 2.047`** | **`1.860` (`9/12`)** | **`3.051` (`6/6`)** | **`19.1s`** | **`0.56s`** |
 | **`PRISM_RV_v95_EB`** | **1-DOF EB Gain (24p)** | **`1.628 / 1.871`** | **`1.864` (`9/12`)** | **`3.014` (`6/6`)** | **`19.1s`** | **`0.95s`** |
 | **`PRISM_RV_MOGP`** | **Stage 2 MOGP (train→test)** | **`1.807 / 1.915`** | **`2.151` (`7/12`)** | **`2.702` (`5/6`)** | **`24.0s`** | **`1.91s`** |
+
+---
+
+## Additional Specialized Benchmark Suites
+
+1. **Gaia-DR4-Stratified HARPS Benchmark (`benchmarks/run_gaia_dr4_benchmark.py`):**
+   - Evaluates pretrained `PRISM-RV v9.5` / `v9-moe` on 9 fresh HARPS targets vetted via Gaia DR4 (`non_single_star = 0`, `RUWE <= 1.4`) across `known_hosts`, `quiets`, and `unknowns`.
+   - Report: [results_gaia_dr4/BENCHMARK_REPORT.md](results_gaia_dr4/BENCHMARK_REPORT.md)
+2. **Multi-Resolution Optical Evaluation (`benchmarks/run_multi_resolution_eval.py`):**
+   - Validates LSF-adaptive depth-bin scaling across `HARPS` ($R=115\text{k}$), `SOPHIE_HR` ($R=75\text{k}$), `ELODIE` ($R=42\text{k}$), and `SOPHIE_HE` ($R=40\text{k}$).
+   - Results: [results_multires/multires_results.json](results_multires/multires_results.json)
+3. **CARMENES DR1 `PRISM-RV-VISNIR` M-Dwarf Benchmark (`benchmarks/run_carmenes_benchmark.py`):**
+   - Downloads Gaia-DR4-vetted CARMENES DR1 M dwarfs from GAVO TAP, trains the 27-parameter `PRISM-RV-VISNIR` (`+Hα & Ca II IRT`) checkpoint on 10 quiet M dwarfs, and benchmarks strictly out-of-sample against `SERVAL`, `LBL`, `CCF_Linear_Decorr`, `SCALPELS`, and `YARARA_Lite`.
+   - Report: [results_carmenes/BENCHMARK_REPORT.md](results_carmenes/BENCHMARK_REPORT.md)

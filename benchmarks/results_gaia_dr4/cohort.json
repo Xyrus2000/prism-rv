@@ -1,0 +1,339 @@
+{
+  "known_hosts": [
+    {
+      "star_id": "HD177565",
+      "target_name": "HD177565",
+      "ra_deg": 286.71704569432313,
+      "dec_deg": -37.812385502183396,
+      "n_obs_eso": 229,
+      "span_days": 5082.037179480001,
+      "snr_avg": 208.39519650655018,
+      "simbad_id": "HD 177565",
+      "sp_type": "G6V",
+      "stellar_mass_msun": 0.97,
+      "known_planets_nasa": [
+        "HD 177565 b"
+      ],
+      "gaia_dr4": {
+        "source_id": 6718894388002453120,
+        "ra_deg": 286.71744677857345,
+        "dec_deg": -37.812443296076864,
+        "parallax_mas": 59.0517540357255,
+        "parallax_error_mas": 0.01145494,
+        "distance_pc": 16.934297995534795,
+        "phot_g_mean_mag": 6.001364,
+        "ruwe": 1.1447452,
+        "astrometry_origin": "all_source_astrometry",
+        "teff_k": 5638.697,
+        "rv_assumed_sb2": false,
+        "non_single_star": 0,
+        "separation_arcsec": 1.1595345363799348
+      },
+      "gaia_dr4_vetting": {
+        "available": true,
+        "ruwe_ok": true,
+        "nss_ok": true,
+        "is_single_star_ok": true,
+        "flags": []
+      },
+      "category": "known_hosts"
+    },
+    {
+      "star_id": "HD210277",
+      "target_name": "HD210277",
+      "ra_deg": 332.3740735692307,
+      "dec_deg": -7.549868615384617,
+      "n_obs_eso": 65,
+      "span_days": 7616.1663370499955,
+      "snr_avg": 169.75230769230762,
+      "simbad_id": "HD 210277",
+      "sp_type": "G8V",
+      "stellar_mass_msun": 0.94,
+      "known_planets_nasa": [
+        "HD 210277 b"
+      ],
+      "gaia_dr4": {
+        "source_id": 2619706544757416192,
+        "ra_deg": 332.3748595804894,
+        "dec_deg": -7.550846533956964,
+        "parallax_mas": 46.83468473356576,
+        "parallax_error_mas": 0.01113865,
+        "distance_pc": 21.35169705291758,
+        "phot_g_mean_mag": 6.3783274,
+        "ruwe": 1.0121483,
+        "astrometry_origin": "all_source_astrometry",
+        "teff_k": 5534.1943,
+        "rv_assumed_sb2": false,
+        "non_single_star": 0,
+        "separation_arcsec": 4.501399012787207
+      },
+      "gaia_dr4_vetting": {
+        "available": true,
+        "ruwe_ok": true,
+        "nss_ok": true,
+        "is_single_star_ok": true,
+        "flags": []
+      },
+      "category": "known_hosts"
+    },
+    {
+      "star_id": "HD11964A",
+      "target_name": "HD11964A",
+      "ra_deg": 29.289886074468114,
+      "dec_deg": -10.242522819148933,
+      "n_obs_eso": 188,
+      "span_days": 5079.152414299999,
+      "snr_avg": 168.42765957446815,
+      "simbad_id": "HD  11964",
+      "sp_type": "G9VCN+1",
+      "stellar_mass_msun": 0.9,
+      "known_planets_nasa": [
+        "HD 11964 b",
+        "HD 11964 c"
+      ],
+      "gaia_dr4": {
+        "source_id": 2462426800883134336,
+        "ra_deg": 29.28821802681357,
+        "dec_deg": -10.243603932812519,
+        "parallax_mas": 29.782619110066452,
+        "parallax_error_mas": 0.009401898,
+        "distance_pc": 33.57663059465453,
+        "phot_g_mean_mag": 6.2417674,
+        "ruwe": 1.0062704,
+        "astrometry_origin": "all_source_astrometry",
+        "teff_k": 5301.5244,
+        "rv_assumed_sb2": false,
+        "non_single_star": 0,
+        "separation_arcsec": 7.075814928258113
+      },
+      "gaia_dr4_vetting": {
+        "available": true,
+        "ruwe_ok": true,
+        "nss_ok": true,
+        "is_single_star_ok": true,
+        "flags": []
+      },
+      "category": "known_hosts"
+    }
+  ],
+  "quiets": [
+    {
+      "star_id": "HD211415",
+      "target_name": "HD211415",
+      "ra_deg": 334.567300699187,
+      "dec_deg": -53.630707642276434,
+      "n_obs_eso": 123,
+      "span_days": 8416.006316599996,
+      "snr_avg": 230.1747967479675,
+      "simbad_id": "HD 211415",
+      "sp_type": "G0V",
+      "stellar_mass_msun": 1.08,
+      "known_planets_nasa": [],
+      "gaia_dr4": {
+        "source_id": 6508776375901968640,
+        "ra_deg": 334.5686727290658,
+        "dec_deg": -53.630135287763274,
+        "parallax_mas": 71.33207675766705,
+        "parallax_error_mas": 0.025704198,
+        "distance_pc": 14.018938540051913,
+        "phot_g_mean_mag": 5.252369,
+        "ruwe": 1.0162971,
+        "astrometry_origin": "all_source_astrometry",
+        "teff_k": 5878.0107,
+        "rv_assumed_sb2": false,
+        "non_single_star": 0,
+        "separation_arcsec": 3.5811186367033545
+      },
+      "gaia_dr4_vetting": {
+        "available": true,
+        "ruwe_ok": true,
+        "nss_ok": true,
+        "is_single_star_ok": true,
+        "flags": []
+      },
+      "category": "quiets"
+    },
+    {
+      "star_id": "HD211998",
+      "target_name": "HD211998",
+      "ra_deg": 336.1701383018868,
+      "dec_deg": -72.25785226415096,
+      "n_obs_eso": 53,
+      "span_days": 4591.267010700001,
+      "snr_avg": 229.7207547169811,
+      "simbad_id": "* nu. Ind",
+      "sp_type": "G9VFe-3.1CH-1.5",
+      "stellar_mass_msun": 0.9,
+      "known_planets_nasa": [],
+      "gaia_dr4": {
+        "source_id": 6382933589314905472,
+        "ra_deg": 336.1744858007576,
+        "dec_deg": -72.25869147833819,
+        "parallax_mas": 35.18479862365634,
+        "parallax_error_mas": 0.024285395,
+        "distance_pc": 28.421364882493727,
+        "phot_g_mean_mag": 5.08154,
+        "ruwe": 0.9856711,
+        "astrometry_origin": "all_source_astrometry",
+        "teff_k": 5358.674,
+        "rv_assumed_sb2": false,
+        "non_single_star": 0,
+        "separation_arcsec": 5.645660811370446
+      },
+      "gaia_dr4_vetting": {
+        "available": true,
+        "ruwe_ok": true,
+        "nss_ok": true,
+        "is_single_star_ok": true,
+        "flags": []
+      },
+      "category": "quiets"
+    },
+    {
+      "star_id": "HD109409",
+      "target_name": "HD109409",
+      "ra_deg": 188.6786463606557,
+      "dec_deg": -44.67397721311474,
+      "n_obs_eso": 61,
+      "span_days": 3332.875306279995,
+      "snr_avg": 216.59836065573774,
+      "simbad_id": "HD 109409",
+      "sp_type": "G3IV",
+      "stellar_mass_msun": 0.99,
+      "known_planets_nasa": [],
+      "gaia_dr4": {
+        "source_id": 6133033601555979648,
+        "ra_deg": 188.67611479655977,
+        "dec_deg": -44.67402404482042,
+        "parallax_mas": 35.105975729005735,
+        "parallax_error_mas": 0.012700046,
+        "distance_pc": 28.48517892564275,
+        "phot_g_mean_mag": 5.633215,
+        "ruwe": 0.9903912,
+        "astrometry_origin": "all_source_astrometry",
+        "teff_k": 5761.904,
+        "rv_assumed_sb2": false,
+        "non_single_star": 0,
+        "separation_arcsec": 6.483064727438345
+      },
+      "gaia_dr4_vetting": {
+        "available": true,
+        "ruwe_ok": true,
+        "nss_ok": true,
+        "is_single_star_ok": true,
+        "flags": []
+      },
+      "category": "quiets"
+    }
+  ],
+  "unknowns": [
+    {
+      "star_id": "HD195564",
+      "target_name": "HD195564",
+      "ra_deg": 308.0999386210527,
+      "dec_deg": -9.851894000000005,
+      "n_obs_eso": 95,
+      "span_days": 4363.027989000002,
+      "snr_avg": 202.22000000000003,
+      "simbad_id": "HD 195564",
+      "sp_type": "G2.5IV",
+      "stellar_mass_msun": 1.0,
+      "known_planets_nasa": [],
+      "gaia_dr4": {
+        "source_id": 6904703228801028864,
+        "ra_deg": 308.10025619964813,
+        "dec_deg": -9.852850066071364,
+        "parallax_mas": 40.37559659837072,
+        "parallax_error_mas": 0.024658091,
+        "distance_pc": 24.76743588329672,
+        "phot_g_mean_mag": 5.5178757,
+        "ruwe": 1.2559651,
+        "astrometry_origin": "all_source_astrometry",
+        "teff_k": 5614.8594,
+        "rv_assumed_sb2": false,
+        "non_single_star": 0,
+        "separation_arcsec": 3.6214739642454052
+      },
+      "gaia_dr4_vetting": {
+        "available": true,
+        "ruwe_ok": true,
+        "nss_ok": true,
+        "is_single_star_ok": true,
+        "flags": []
+      },
+      "category": "unknowns"
+    },
+    {
+      "star_id": "HD20407",
+      "target_name": "HD20407",
+      "ra_deg": 48.775895619047624,
+      "dec_deg": -45.66576297619048,
+      "n_obs_eso": 84,
+      "span_days": 5129.99811963,
+      "snr_avg": 201.7488095238096,
+      "simbad_id": "HD  20407",
+      "sp_type": "G5VFe-1.2CH-1",
+      "stellar_mass_msun": 0.98,
+      "known_planets_nasa": [],
+      "gaia_dr4": {
+        "source_id": 4847282124418880256,
+        "ra_deg": 48.77570844358699,
+        "dec_deg": -45.664131596686374,
+        "parallax_mas": 40.70891437564092,
+        "parallax_error_mas": 0.0066499356,
+        "distance_pc": 24.564644263723526,
+        "phot_g_mean_mag": 6.6298275,
+        "ruwe": 0.98334044,
+        "astrometry_origin": "all_source_astrometry",
+        "teff_k": 5847.146,
+        "rv_assumed_sb2": false,
+        "non_single_star": 0,
+        "separation_arcsec": 5.891815315262079
+      },
+      "gaia_dr4_vetting": {
+        "available": true,
+        "ruwe_ok": true,
+        "nss_ok": true,
+        "is_single_star_ok": true,
+        "flags": []
+      },
+      "category": "unknowns"
+    },
+    {
+      "star_id": "HD122862",
+      "target_name": "HD122862",
+      "ra_deg": 212.1109628269231,
+      "dec_deg": -74.84712711538461,
+      "n_obs_eso": 52,
+      "span_days": 3327.903159139998,
+      "snr_avg": 199.1903846153846,
+      "simbad_id": "HD 122862",
+      "sp_type": "F9.5V",
+      "stellar_mass_msun": 1.14,
+      "known_planets_nasa": [],
+      "gaia_dr4": {
+        "source_id": 5790391349883286400,
+        "ra_deg": 212.11238324117411,
+        "dec_deg": -74.84699923205888,
+        "parallax_mas": -0.4710012289167732,
+        "parallax_error_mas": 0.40814823,
+        "distance_pc": null,
+        "phot_g_mean_mag": 18.61049,
+        "ruwe": 1.1310319,
+        "astrometry_origin": "all_source_astrometry",
+        "teff_k": 6039.853,
+        "rv_assumed_sb2": null,
+        "non_single_star": 0,
+        "separation_arcsec": 1.4137108733305865
+      },
+      "gaia_dr4_vetting": {
+        "available": true,
+        "ruwe_ok": true,
+        "nss_ok": true,
+        "is_single_star_ok": true,
+        "flags": []
+      },
+      "category": "unknowns"
+    }
+  ]
+}

@@ -4,13 +4,20 @@ from __future__ import annotations
 
 from prism_rv.baselines import TemplateMatchingBaseline
 from prism_rv.contracts import (
+    CARMENES_NIR,
+    CARMENES_VIS,
     CORALIE,
     DatasetContract,
+    ELODIE,
     ESPRESSO,
+    EXPRES,
     HARPS,
     HARPS_N_SOLAR,
     InstrumentSpec,
     LogLambdaGridSpec,
+    NEID,
+    SOPHIE_HE,
+    SOPHIE_HR,
 )
 from prism_rv.forward_model import fourier_doppler_shift_1d
 from prism_rv.fusion import (
@@ -37,25 +44,40 @@ from prism_rv.vetting import (
     qp_gp_kernel_and_derivatives,
     split_half_phase_coherence,
 )
+from prism_rv.visnir_model import (
+    PRISMRVVisNIRModel,
+    VISNIR_FEATURE_NAMES,
+    compute_relative_index,
+)
 
 __all__ = [
     "BoundedMoELinearRV",
+    "CARMENES_NIR",
+    "CARMENES_VIS",
     "CORALIE",
     "DatasetContract",
+    "ELODIE",
     "ESPRESSO",
+    "EXPRES",
     "HARPS",
     "HARPS_N_SOLAR",
     "InstrumentSpec",
     "LogLambdaGridSpec",
     "MultiSpectrographResult",
+    "NEID",
     "PRISMRVModel",
+    "PRISMRVVisNIRModel",
     "PhysicsInvariantRVModel",
+    "SOPHIE_HE",
+    "SOPHIE_HR",
     "SpectrographDataset",
     "TemplateMatchingBaseline",
     "V9_MOE_CLEAN_IDX",
+    "VISNIR_FEATURE_NAMES",
     "chromatic_consistency",
     "compute_cahk_snr_gate",
     "compute_relative_cahk",
+    "compute_relative_index",
     "fit_empirical_bayes_gain",
     "fit_multi_output_gp",
     "fit_stage2_models",

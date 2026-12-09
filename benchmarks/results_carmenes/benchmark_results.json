@@ -1,0 +1,722 @@
+{
+  "train_quiets": [
+    {
+      "star_id": "J13457+148",
+      "n_epochs": 35,
+      "t_visnir_s": 0.061,
+      "methods": {
+        "SERVAL": {
+          "test_rms_m_s": 5.7529,
+          "prewhiten_resid_m_s": 9.2415,
+          "top_gls_fap": 0.269723235653624
+        },
+        "LBL": {
+          "test_rms_m_s": 34.5023,
+          "prewhiten_resid_m_s": 59.7254,
+          "top_gls_fap": 0.9580396052252016
+        },
+        "CCF_Linear_Decorr": {
+          "test_rms_m_s": 7.8673,
+          "prewhiten_resid_m_s": 10.4736,
+          "top_gls_fap": 0.7785003866654322
+        },
+        "SCALPELS": {
+          "test_rms_m_s": 5.4559,
+          "prewhiten_resid_m_s": 7.2952,
+          "top_gls_fap": 0.5833998862783485
+        },
+        "YARARA_Lite": {
+          "test_rms_m_s": 6.2062,
+          "prewhiten_resid_m_s": 9.5796,
+          "top_gls_fap": 0.42715046052344996
+        },
+        "PRISM_RV_VISNIR": {
+          "test_rms_m_s": 5.134,
+          "prewhiten_resid_m_s": 4.5971,
+          "top_gls_fap": 0.006971253257283146
+        },
+        "PRISM_RV_VISNIR_EB": {
+          "test_rms_m_s": 5.1255,
+          "prewhiten_resid_m_s": 4.5069,
+          "top_gls_fap": 0.007571012780656487
+        }
+      },
+      "teff_k": 3620.0,
+      "known_planets_nasa": []
+    },
+    {
+      "star_id": "J11054+435",
+      "n_epochs": 35,
+      "t_visnir_s": 0.055,
+      "methods": {
+        "SERVAL": {
+          "test_rms_m_s": 8.9766,
+          "prewhiten_resid_m_s": 9.0857,
+          "top_gls_fap": 0.7510610182903091
+        },
+        "LBL": {
+          "test_rms_m_s": 28.1639,
+          "prewhiten_resid_m_s": 23.7383,
+          "top_gls_fap": 0.7745228240720776
+        },
+        "CCF_Linear_Decorr": {
+          "test_rms_m_s": 8.8679,
+          "prewhiten_resid_m_s": 7.4262,
+          "top_gls_fap": 0.7735824258903045
+        },
+        "SCALPELS": {
+          "test_rms_m_s": 9.5273,
+          "prewhiten_resid_m_s": 9.5095,
+          "top_gls_fap": 0.702009470390133
+        },
+        "YARARA_Lite": {
+          "test_rms_m_s": 10.8198,
+          "prewhiten_resid_m_s": 13.0698,
+          "top_gls_fap": 0.9920040350077751
+        },
+        "PRISM_RV_VISNIR": {
+          "test_rms_m_s": 7.6587,
+          "prewhiten_resid_m_s": 7.5469,
+          "top_gls_fap": 0.47950944573734483
+        },
+        "PRISM_RV_VISNIR_EB": {
+          "test_rms_m_s": 7.6419,
+          "prewhiten_resid_m_s": 7.4699,
+          "top_gls_fap": 0.579653787223471
+        }
+      },
+      "teff_k": 3628.0,
+      "known_planets_nasa": []
+    },
+    {
+      "star_id": "J20533+621",
+      "n_epochs": 35,
+      "t_visnir_s": 0.054,
+      "methods": {
+        "SERVAL": {
+          "test_rms_m_s": 5.5875,
+          "prewhiten_resid_m_s": 7.0927,
+          "top_gls_fap": 0.990005295490817
+        },
+        "LBL": {
+          "test_rms_m_s": 40.7466,
+          "prewhiten_resid_m_s": 42.6981,
+          "top_gls_fap": 0.8321946246911154
+        },
+        "CCF_Linear_Decorr": {
+          "test_rms_m_s": 5.6706,
+          "prewhiten_resid_m_s": 7.0275,
+          "top_gls_fap": 0.937825984650223
+        },
+        "SCALPELS": {
+          "test_rms_m_s": 7.8735,
+          "prewhiten_resid_m_s": 7.8124,
+          "top_gls_fap": 0.06954898351429972
+        },
+        "YARARA_Lite": {
+          "test_rms_m_s": 6.1443,
+          "prewhiten_resid_m_s": 6.6792,
+          "top_gls_fap": 0.9798797940904527
+        },
+        "PRISM_RV_VISNIR": {
+          "test_rms_m_s": 4.6288,
+          "prewhiten_resid_m_s": 6.6006,
+          "top_gls_fap": 0.9199953242517388
+        },
+        "PRISM_RV_VISNIR_EB": {
+          "test_rms_m_s": 4.5896,
+          "prewhiten_resid_m_s": 6.553,
+          "top_gls_fap": 0.9298060441004437
+        }
+      },
+      "teff_k": 3815.0,
+      "known_planets_nasa": []
+    },
+    {
+      "star_id": "J04376+528",
+      "n_epochs": 35,
+      "t_visnir_s": 0.052,
+      "methods": {
+        "SERVAL": {
+          "test_rms_m_s": 11.806,
+          "prewhiten_resid_m_s": 10.7781,
+          "top_gls_fap": 0.7964757952995749
+        },
+        "LBL": {
+          "test_rms_m_s": 62.9908,
+          "prewhiten_resid_m_s": 54.6866,
+          "top_gls_fap": 0.9089064374997298
+        },
+        "CCF_Linear_Decorr": {
+          "test_rms_m_s": 11.8154,
+          "prewhiten_resid_m_s": 10.3741,
+          "top_gls_fap": 0.919514016456815
+        },
+        "SCALPELS": {
+          "test_rms_m_s": 10.762,
+          "prewhiten_resid_m_s": 9.709,
+          "top_gls_fap": 0.9859097103927174
+        },
+        "YARARA_Lite": {
+          "test_rms_m_s": 12.7387,
+          "prewhiten_resid_m_s": 8.7263,
+          "top_gls_fap": 0.08304990376954811
+        },
+        "PRISM_RV_VISNIR": {
+          "test_rms_m_s": 5.3476,
+          "prewhiten_resid_m_s": 4.3292,
+          "top_gls_fap": 0.03677401631868264
+        },
+        "PRISM_RV_VISNIR_EB": {
+          "test_rms_m_s": 9.6982,
+          "prewhiten_resid_m_s": 4.3542,
+          "top_gls_fap": 0.04466008519723077
+        }
+      },
+      "teff_k": 4039.0,
+      "known_planets_nasa": []
+    },
+    {
+      "star_id": "J04290+219",
+      "n_epochs": 35,
+      "t_visnir_s": 0.067,
+      "methods": {
+        "SERVAL": {
+          "test_rms_m_s": 52.3835,
+          "prewhiten_resid_m_s": 48.0605,
+          "top_gls_fap": 0.4435639744028275
+        },
+        "LBL": {
+          "test_rms_m_s": 73.3502,
+          "prewhiten_resid_m_s": 71.0677,
+          "top_gls_fap": 0.6130641712354445
+        },
+        "CCF_Linear_Decorr": {
+          "test_rms_m_s": 41.9909,
+          "prewhiten_resid_m_s": 40.0501,
+          "top_gls_fap": 0.9962684817777339
+        },
+        "SCALPELS": {
+          "test_rms_m_s": 52.4863,
+          "prewhiten_resid_m_s": 39.1382,
+          "top_gls_fap": 0.7924723096059662
+        },
+        "YARARA_Lite": {
+          "test_rms_m_s": 44.0007,
+          "prewhiten_resid_m_s": 40.8249,
+          "top_gls_fap": 0.8494162181811173
+        },
+        "PRISM_RV_VISNIR": {
+          "test_rms_m_s": 8.719,
+          "prewhiten_resid_m_s": 8.5897,
+          "top_gls_fap": 0.7770188861586272
+        },
+        "PRISM_RV_VISNIR_EB": {
+          "test_rms_m_s": 8.7245,
+          "prewhiten_resid_m_s": 8.5329,
+          "top_gls_fap": 0.7865570433738217
+        }
+      },
+      "teff_k": 4123.0,
+      "known_planets_nasa": []
+    },
+    {
+      "star_id": "J22468+443",
+      "n_epochs": 35,
+      "t_visnir_s": 0.051,
+      "methods": {
+        "SERVAL": {
+          "test_rms_m_s": 59.2174,
+          "prewhiten_resid_m_s": 97.2381,
+          "top_gls_fap": 0.9980988227359882
+        },
+        "LBL": {
+          "test_rms_m_s": 142.6239,
+          "prewhiten_resid_m_s": 139.3192,
+          "top_gls_fap": 0.3015357217313629
+        },
+        "CCF_Linear_Decorr": {
+          "test_rms_m_s": 66.5579,
+          "prewhiten_resid_m_s": 59.3206,
+          "top_gls_fap": 0.08143347652402355
+        },
+        "SCALPELS": {
+          "test_rms_m_s": 53.7299,
+          "prewhiten_resid_m_s": 48.4952,
+          "top_gls_fap": 0.6980842846118319
+        },
+        "YARARA_Lite": {
+          "test_rms_m_s": 57.9059,
+          "prewhiten_resid_m_s": 57.5547,
+          "top_gls_fap": 0.11536543258977205
+        },
+        "PRISM_RV_VISNIR": {
+          "test_rms_m_s": 49.8659,
+          "prewhiten_resid_m_s": 47.3064,
+          "top_gls_fap": 0.089257000833115
+        },
+        "PRISM_RV_VISNIR_EB": {
+          "test_rms_m_s": 49.8659,
+          "prewhiten_resid_m_s": 47.1982,
+          "top_gls_fap": 0.09079849435344567
+        }
+      },
+      "teff_k": 3310.0,
+      "known_planets_nasa": []
+    },
+    {
+      "star_id": "J23419+441",
+      "n_epochs": 35,
+      "t_visnir_s": 0.058,
+      "methods": {
+        "SERVAL": {
+          "test_rms_m_s": 6.0273,
+          "prewhiten_resid_m_s": 5.8883,
+          "top_gls_fap": 0.6986647497668175
+        },
+        "LBL": {
+          "test_rms_m_s": 17.7144,
+          "prewhiten_resid_m_s": 18.2185,
+          "top_gls_fap": 0.9671168501480727
+        },
+        "CCF_Linear_Decorr": {
+          "test_rms_m_s": 5.948,
+          "prewhiten_resid_m_s": 5.4923,
+          "top_gls_fap": 0.4371081039466138
+        },
+        "SCALPELS": {
+          "test_rms_m_s": 5.7453,
+          "prewhiten_resid_m_s": 5.3798,
+          "top_gls_fap": 0.5675190445839678
+        },
+        "YARARA_Lite": {
+          "test_rms_m_s": 5.9508,
+          "prewhiten_resid_m_s": 5.427,
+          "top_gls_fap": 0.5349044419108203
+        },
+        "PRISM_RV_VISNIR": {
+          "test_rms_m_s": 5.6741,
+          "prewhiten_resid_m_s": 5.2723,
+          "top_gls_fap": 0.41567617945614316
+        },
+        "PRISM_RV_VISNIR_EB": {
+          "test_rms_m_s": 5.6741,
+          "prewhiten_resid_m_s": 5.2701,
+          "top_gls_fap": 0.4135143648274854
+        }
+      },
+      "teff_k": 3190.0,
+      "known_planets_nasa": []
+    },
+    {
+      "star_id": "J05415+534",
+      "n_epochs": 35,
+      "t_visnir_s": 0.064,
+      "methods": {
+        "SERVAL": {
+          "test_rms_m_s": 7.0916,
+          "prewhiten_resid_m_s": 4.7521,
+          "top_gls_fap": 0.007372210217923607
+        },
+        "LBL": {
+          "test_rms_m_s": 7.0032,
+          "prewhiten_resid_m_s": 8.3928,
+          "top_gls_fap": 0.5631670577378385
+        },
+        "CCF_Linear_Decorr": {
+          "test_rms_m_s": 9.3576,
+          "prewhiten_resid_m_s": 10.2373,
+          "top_gls_fap": 0.8216966819675663
+        },
+        "SCALPELS": {
+          "test_rms_m_s": 15.5483,
+          "prewhiten_resid_m_s": 12.9509,
+          "top_gls_fap": 0.8289024588962685
+        },
+        "YARARA_Lite": {
+          "test_rms_m_s": 14.3044,
+          "prewhiten_resid_m_s": 13.568,
+          "top_gls_fap": 0.9951876969364196
+        },
+        "PRISM_RV_VISNIR": {
+          "test_rms_m_s": 5.0989,
+          "prewhiten_resid_m_s": 3.8038,
+          "top_gls_fap": 0.04474457655487556
+        },
+        "PRISM_RV_VISNIR_EB": {
+          "test_rms_m_s": 5.0958,
+          "prewhiten_resid_m_s": 5.8058,
+          "top_gls_fap": 0.05076651470480815
+        }
+      },
+      "teff_k": 3825.0,
+      "known_planets_nasa": []
+    },
+    {
+      "star_id": "J05314-036",
+      "n_epochs": 35,
+      "t_visnir_s": 0.05,
+      "methods": {
+        "SERVAL": {
+          "test_rms_m_s": 6.2727,
+          "prewhiten_resid_m_s": 8.0834,
+          "top_gls_fap": 0.9407009988009674
+        },
+        "LBL": {
+          "test_rms_m_s": 76.6731,
+          "prewhiten_resid_m_s": 68.3752,
+          "top_gls_fap": 0.11798457000728689
+        },
+        "CCF_Linear_Decorr": {
+          "test_rms_m_s": 7.0059,
+          "prewhiten_resid_m_s": 5.6589,
+          "top_gls_fap": 0.6778656989400482
+        },
+        "SCALPELS": {
+          "test_rms_m_s": 7.2168,
+          "prewhiten_resid_m_s": 5.8497,
+          "top_gls_fap": 0.6728370796352765
+        },
+        "YARARA_Lite": {
+          "test_rms_m_s": 6.2438,
+          "prewhiten_resid_m_s": 3.519,
+          "top_gls_fap": 0.010982832840333964
+        },
+        "PRISM_RV_VISNIR": {
+          "test_rms_m_s": 8.2111,
+          "prewhiten_resid_m_s": 6.2442,
+          "top_gls_fap": 0.2051174707697138
+        },
+        "PRISM_RV_VISNIR_EB": {
+          "test_rms_m_s": 8.0948,
+          "prewhiten_resid_m_s": 6.1829,
+          "top_gls_fap": 0.17268392298717902
+        }
+      },
+      "teff_k": 3850.0,
+      "known_planets_nasa": []
+    },
+    {
+      "star_id": "J22057+656",
+      "n_epochs": 35,
+      "t_visnir_s": 0.049,
+      "methods": {
+        "SERVAL": {
+          "test_rms_m_s": 6.3106,
+          "prewhiten_resid_m_s": 10.8212,
+          "top_gls_fap": 0.9349795180700883
+        },
+        "LBL": {
+          "test_rms_m_s": 50.0112,
+          "prewhiten_resid_m_s": 44.743,
+          "top_gls_fap": 0.30723464054558547
+        },
+        "CCF_Linear_Decorr": {
+          "test_rms_m_s": 4.5819,
+          "prewhiten_resid_m_s": 6.9283,
+          "top_gls_fap": 0.3722986544323275
+        },
+        "SCALPELS": {
+          "test_rms_m_s": 2.2475,
+          "prewhiten_resid_m_s": 6.7158,
+          "top_gls_fap": 0.5251132351753116
+        },
+        "YARARA_Lite": {
+          "test_rms_m_s": 4.6977,
+          "prewhiten_resid_m_s": 6.8821,
+          "top_gls_fap": 0.8056514023947716
+        },
+        "PRISM_RV_VISNIR": {
+          "test_rms_m_s": 2.3805,
+          "prewhiten_resid_m_s": 6.7724,
+          "top_gls_fap": 0.45610729772438097
+        },
+        "PRISM_RV_VISNIR_EB": {
+          "test_rms_m_s": 2.3782,
+          "prewhiten_resid_m_s": 6.7646,
+          "top_gls_fap": 0.42790256223869216
+        }
+      },
+      "teff_k": 3707.0,
+      "known_planets_nasa": []
+    }
+  ],
+  "heldout_quiets": [
+    {
+      "star_id": "J01025+716",
+      "n_epochs": 35,
+      "t_visnir_s": 0.049,
+      "methods": {
+        "SERVAL": {
+          "test_rms_m_s": 8.1819,
+          "prewhiten_resid_m_s": 6.5351,
+          "top_gls_fap": 0.8718658739701634
+        },
+        "LBL": {
+          "test_rms_m_s": 26.1453,
+          "prewhiten_resid_m_s": 32.4111,
+          "top_gls_fap": 0.8865684419938668
+        },
+        "CCF_Linear_Decorr": {
+          "test_rms_m_s": 7.9113,
+          "prewhiten_resid_m_s": 6.2116,
+          "top_gls_fap": 0.9334561428022529
+        },
+        "SCALPELS": {
+          "test_rms_m_s": 7.5265,
+          "prewhiten_resid_m_s": 7.452,
+          "top_gls_fap": 0.9764834880559883
+        },
+        "YARARA_Lite": {
+          "test_rms_m_s": 8.1059,
+          "prewhiten_resid_m_s": 3.5761,
+          "top_gls_fap": 0.5693542909974013
+        },
+        "PRISM_RV_VISNIR": {
+          "test_rms_m_s": 7.9541,
+          "prewhiten_resid_m_s": 7.8319,
+          "top_gls_fap": 0.9291638985866869
+        },
+        "PRISM_RV_VISNIR_EB": {
+          "test_rms_m_s": 7.914,
+          "prewhiten_resid_m_s": 7.6978,
+          "top_gls_fap": 0.9173126205409029
+        }
+      },
+      "teff_k": 3524.0,
+      "known_planets_nasa": []
+    },
+    {
+      "star_id": "J11511+352",
+      "n_epochs": 35,
+      "t_visnir_s": 0.054,
+      "methods": {
+        "SERVAL": {
+          "test_rms_m_s": 5.661,
+          "prewhiten_resid_m_s": 6.4968,
+          "top_gls_fap": 0.267745406617837
+        },
+        "LBL": {
+          "test_rms_m_s": 35.9114,
+          "prewhiten_resid_m_s": 66.418,
+          "top_gls_fap": 0.9996479603858534
+        },
+        "CCF_Linear_Decorr": {
+          "test_rms_m_s": 5.0538,
+          "prewhiten_resid_m_s": 6.1171,
+          "top_gls_fap": 0.7320282936877615
+        },
+        "SCALPELS": {
+          "test_rms_m_s": 4.9968,
+          "prewhiten_resid_m_s": 5.9595,
+          "top_gls_fap": 0.7451964722347135
+        },
+        "YARARA_Lite": {
+          "test_rms_m_s": 5.3844,
+          "prewhiten_resid_m_s": 6.1061,
+          "top_gls_fap": 0.2708249728751989
+        },
+        "PRISM_RV_VISNIR": {
+          "test_rms_m_s": 5.8048,
+          "prewhiten_resid_m_s": 6.6133,
+          "top_gls_fap": 0.24885025313507214
+        },
+        "PRISM_RV_VISNIR_EB": {
+          "test_rms_m_s": 5.7999,
+          "prewhiten_resid_m_s": 6.5979,
+          "top_gls_fap": 0.2228584176255396
+        }
+      },
+      "teff_k": 3692.0,
+      "known_planets_nasa": []
+    },
+    {
+      "star_id": "J05365+113",
+      "n_epochs": 35,
+      "t_visnir_s": 0.064,
+      "methods": {
+        "SERVAL": {
+          "test_rms_m_s": 14.9726,
+          "prewhiten_resid_m_s": 15.422,
+          "top_gls_fap": 0.20739656726171204
+        },
+        "LBL": {
+          "test_rms_m_s": 70.1165,
+          "prewhiten_resid_m_s": 62.8365,
+          "top_gls_fap": 0.4499124579315989
+        },
+        "CCF_Linear_Decorr": {
+          "test_rms_m_s": 19.1992,
+          "prewhiten_resid_m_s": 15.2407,
+          "top_gls_fap": 0.6668342296551425
+        },
+        "SCALPELS": {
+          "test_rms_m_s": 17.1668,
+          "prewhiten_resid_m_s": 15.6746,
+          "top_gls_fap": 0.6032848895568282
+        },
+        "YARARA_Lite": {
+          "test_rms_m_s": 17.9608,
+          "prewhiten_resid_m_s": 14.9605,
+          "top_gls_fap": 0.5927377154846719
+        },
+        "PRISM_RV_VISNIR": {
+          "test_rms_m_s": 15.6923,
+          "prewhiten_resid_m_s": 15.4091,
+          "top_gls_fap": 0.07991802781044763
+        },
+        "PRISM_RV_VISNIR_EB": {
+          "test_rms_m_s": 15.415,
+          "prewhiten_resid_m_s": 15.2252,
+          "top_gls_fap": 0.11479789593601708
+        }
+      },
+      "teff_k": 4067.0,
+      "known_planets_nasa": []
+    }
+  ],
+  "heldout_hosts": [
+    {
+      "star_id": "J02530+168",
+      "n_epochs": 35,
+      "t_visnir_s": 0.057,
+      "methods": {
+        "SERVAL": {
+          "test_rms_m_s": 4.8414,
+          "prewhiten_resid_m_s": 6.0565,
+          "top_gls_fap": 0.7490581519476573
+        },
+        "LBL": {
+          "test_rms_m_s": 18.315,
+          "prewhiten_resid_m_s": 17.2979,
+          "top_gls_fap": 0.9639276531773532
+        },
+        "CCF_Linear_Decorr": {
+          "test_rms_m_s": 4.4506,
+          "prewhiten_resid_m_s": 7.9112,
+          "top_gls_fap": 0.9765785310742184
+        },
+        "SCALPELS": {
+          "test_rms_m_s": 6.13,
+          "prewhiten_resid_m_s": 7.5176,
+          "top_gls_fap": 0.394053631775089
+        },
+        "YARARA_Lite": {
+          "test_rms_m_s": 4.7113,
+          "prewhiten_resid_m_s": 7.6444,
+          "top_gls_fap": 0.999650918372454
+        },
+        "PRISM_RV_VISNIR": {
+          "test_rms_m_s": 5.5434,
+          "prewhiten_resid_m_s": 6.2907,
+          "top_gls_fap": 0.7729816346449668
+        },
+        "PRISM_RV_VISNIR_EB": {
+          "test_rms_m_s": 5.5309,
+          "prewhiten_resid_m_s": 6.2583,
+          "top_gls_fap": 0.7886679392690487
+        }
+      },
+      "teff_k": 3030.0,
+      "known_planets_nasa": [
+        "Teegarden's Star d",
+        "Teegarden's Star b",
+        "Teegarden's Star c"
+      ]
+    },
+    {
+      "star_id": "J00183+440",
+      "n_epochs": 35,
+      "t_visnir_s": 0.052,
+      "methods": {
+        "SERVAL": {
+          "test_rms_m_s": 16.7851,
+          "prewhiten_resid_m_s": 10.9123,
+          "top_gls_fap": 0.396995043330213
+        },
+        "LBL": {
+          "test_rms_m_s": 17.7938,
+          "prewhiten_resid_m_s": 18.5803,
+          "top_gls_fap": 0.1120396670604694
+        },
+        "CCF_Linear_Decorr": {
+          "test_rms_m_s": 16.6055,
+          "prewhiten_resid_m_s": 10.726,
+          "top_gls_fap": 0.21717217356487062
+        },
+        "SCALPELS": {
+          "test_rms_m_s": 13.2615,
+          "prewhiten_resid_m_s": 9.1176,
+          "top_gls_fap": 0.32682412333611766
+        },
+        "YARARA_Lite": {
+          "test_rms_m_s": 6.5805,
+          "prewhiten_resid_m_s": 6.4854,
+          "top_gls_fap": 0.559460562033786
+        },
+        "PRISM_RV_VISNIR": {
+          "test_rms_m_s": 14.7589,
+          "prewhiten_resid_m_s": 6.8406,
+          "top_gls_fap": 0.30587085539718895
+        },
+        "PRISM_RV_VISNIR_EB": {
+          "test_rms_m_s": 14.6947,
+          "prewhiten_resid_m_s": 6.7237,
+          "top_gls_fap": 0.35513523221551596
+        }
+      },
+      "teff_k": 3603.0,
+      "known_planets_nasa": [
+        "GJ 15 A b",
+        "GJ 15 A c"
+      ]
+    },
+    {
+      "star_id": "J00184+440",
+      "n_epochs": 35,
+      "t_visnir_s": 0.05,
+      "methods": {
+        "SERVAL": {
+          "test_rms_m_s": 6.9907,
+          "prewhiten_resid_m_s": 8.4411,
+          "top_gls_fap": 0.10655744121065408
+        },
+        "LBL": {
+          "test_rms_m_s": 21.2916,
+          "prewhiten_resid_m_s": 24.577,
+          "top_gls_fap": 0.2338744455824698
+        },
+        "CCF_Linear_Decorr": {
+          "test_rms_m_s": 8.294,
+          "prewhiten_resid_m_s": 5.8303,
+          "top_gls_fap": 0.03417618128255201
+        },
+        "SCALPELS": {
+          "test_rms_m_s": 10.0016,
+          "prewhiten_resid_m_s": 8.4138,
+          "top_gls_fap": 0.2530619319919346
+        },
+        "YARARA_Lite": {
+          "test_rms_m_s": 8.8307,
+          "prewhiten_resid_m_s": 9.1453,
+          "top_gls_fap": 0.08583114004837192
+        },
+        "PRISM_RV_VISNIR": {
+          "test_rms_m_s": 7.052,
+          "prewhiten_resid_m_s": 7.991,
+          "top_gls_fap": 0.05107612066761561
+        },
+        "PRISM_RV_VISNIR_EB": {
+          "test_rms_m_s": 7.0095,
+          "prewhiten_resid_m_s": 7.9701,
+          "top_gls_fap": 0.051766842926725065
+        }
+      },
+      "teff_k": 3320.0,
+      "known_planets_nasa": [
+        "GJ 15 A b",
+        "GJ 15 A c"
+      ]
+    }
+  ]
+}

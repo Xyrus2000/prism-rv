@@ -49,8 +49,9 @@ pytest
 
 ### 3. Zero-Shot Inference with Pretrained Checkpoints
 Pretrained weights are bundled in `checkpoints/`:
-- `checkpoints/prism_rv_v95_cahk.pt` — **24-parameter `PRISM-RV v9.5 (+Ca II H&K)`** (default)
+- `checkpoints/prism_rv_v95_cahk.pt` — **24-parameter `PRISM-RV v9.5 (+Ca II H&K)`** (default optical FGK model: `HARPS`, `HARPS-N`, `ESPRESSO`, `CORALIE`, `SOPHIE`, `ELODIE`, `EXPRES`, `NEID`)
 - `checkpoints/prism_rv_v9_moe.pt` — **21-parameter `PRISM-RV v9-moe`** (automatic optical-only fallback when `Ca II H&K` coverage is absent)
+- `checkpoints/prism_rv_visnir_v1.pt` — **27-parameter `PRISM-RV-VISNIR (+Hα & Ca II IRT)`** (red-optical / NIR cool-star M-dwarf model for `CARMENES VIS/NIR`)
 
 ```python
 import torch
@@ -75,11 +76,15 @@ model.load_state_dict(state["moe"], strict=True)
 
 ### 4. Blind Exoplanet Hunt & Stage 2 GP Candidate Vetting
 ```bash
-# Discover unconfirmed bright FGK stars from ESO Phase 3 TAP + NASA Exoplanet Archive + SIMBAD
+# Discover unconfirmed bright FGK stars (ESO Phase 3 TAP + NASA + SIMBAD + Gaia DR4 RUWE/NSS vetting)
 python scripts/hunt_exoplanets.py --discover-targets --num-targets 25 --targets-json targets.json
 
 # Run zero-shot PRISM-RV v9.5 (+Ca II H&K, with automatic v9-moe fallback) + SERVAL cross-check
 python scripts/hunt_exoplanets.py --targets-json targets.json --out-dir runs/blind_hunt
+
+# Discover and hunt unconfirmed CARMENES DR1 M dwarfs using PRISM-RV-VISNIR (+Hα & Ca II IRT)
+python scripts/hunt_exoplanets.py --instrument CARMENES --discover-targets --num-targets 20 --targets-json targets_carmenes.json
+python scripts/hunt_exoplanets.py --instrument CARMENES --targets-json targets_carmenes.json --data-dir data/carmenes_dr1 --cache-dir data/carmenes_fits_cache --out-dir runs/carmenes_hunt
 
 # Stage 2 temporal Quasi-Periodic Rotation GP vetting for any individual candidate
 python scripts/vet_candidate_gp.py --star-dir data/eso_harps_blind_hunt/<STAR_ID> --stellar-mass 1.0
@@ -97,10 +102,14 @@ prism-rv/
 ├── benchmarks/
 │   ├── methods.py                    # Multi-order CCF, SCALPELS, LBL, wobble, FF', YARARA-lite, Multidim GP
 │   ├── run_benchmarks.py             # Reproducible 13-algorithm, 3-benchmark + timing runner
+│   ├── run_gaia_dr4_benchmark.py     # Gaia-DR4-stratified HARPS benchmark (known hosts, quiets, unknowns)
+│   ├── run_multi_resolution_eval.py  # Multi-resolution validation (HARPS 115k, SOPHIE 75k/40k, ELODIE 42k)
+│   ├── run_carmenes_benchmark.py     # CARMENES DR1 downloader, PRISM-RV-VISNIR trainer & M-dwarf benchmark
 │   └── results/                      # BENCHMARK_REPORT.md, benchmark_comparison.png, benchmark_results.json
 ├── checkpoints/
-│   ├── prism_rv_v95_cahk.pt          # Pretrained 24-param PRISM-RV v9.5 (+Ca II H&K)
-│   └── prism_rv_v9_moe.pt            # Pretrained 21-param PRISM-RV v9-moe (optical fallback)
+│   ├── prism_rv_v95_cahk.pt          # Pretrained 24-param PRISM-RV v9.5 (+Ca II H&K, optical FGK)
+│   ├── prism_rv_v9_moe.pt            # Pretrained 21-param PRISM-RV v9-moe (optical fallback)
+│   └── prism_rv_visnir_v1.pt         # Pretrained 27-param PRISM-RV-VISNIR (+Hα & Ca II IRT, CARMENES M dwarfs)
 ├── docs/
 │   ├── PRISM_RV_TECHNICAL_PAPER.md   # Full mathematical formulation & multi-benchmark report
 │   ├── main.tex                      # LaTeX manuscript source
@@ -110,9 +119,10 @@ prism-rv/
 │       ├── prism_rv_benchmarks.png   # 4-panel benchmark & expert-weight figure
 │       └── hd125881_vetting.png      # HD 125881 GLS, window function & phase-folded RV figure
 ├── prism_rv/
-│   ├── model.py                      # PhysicsInvariantRVModel, BoundedMoELinearRV, blue-SNR gate & EB gain
-│   ├── fusion.py                     # Multi-spectrograph fusion (HARPS, ESPRESSO, HARPS-N, CORALIE) & offset GLS
-│   ├── contracts.py                  # InstrumentSpec (HARPS, HARPS-N, ESPRESSO, CORALIE), LogLambdaGridSpec
+│   ├── model.py                      # PhysicsInvariantRVModel (LSF-adaptive bins), BoundedMoELinearRV, EB gain
+│   ├── visnir_model.py               # PRISMRVVisNIRModel (27-param cool-star MoE with Hα & Ca II IRT)
+│   ├── fusion.py                     # Multi-spectrograph fusion (HARPS, ESPRESSO, HARPS-N, CORALIE, SOPHIE) & offset GLS
+│   ├── contracts.py                  # InstrumentSpec (HARPS/N, ESPRESSO, CORALIE, EXPRES, NEID, SOPHIE, ELODIE, CARMENES)
 │   ├── forward_model.py              # Exact float64 Fourier Doppler shift
 │   ├── baselines.py                  # SERVAL-style template-matching baseline
 │   ├── metrics.py                    # Generalized Lomb–Scargle (GLS), Baluev & bootstrap FAP, window function
@@ -122,11 +132,14 @@ prism-rv/
 │   ├── vetting.py                    # Stage 2 QP-GP, Multi-Output GP (Rajpaul+2015), coherence & chromaticity
 │   └── data/
 │       ├── eso_harps.py              # Zero-auth ESO Phase 3 TAP client + Ca II H&K / blue-SNR / Hα extraction
+│       ├── gaia_dr4.py               # Gaia DR4 ESA Archive TAP client (RUWE, non_single_star, SB2 vetting)
+│       ├── ohp_spectrographs.py      # SOPHIE (HR/HE) & ELODIE FITS stager + exact LSF resolution convolution
+│       ├── carmenes.py               # GAVO TAP CARMENES DR1 VIS/NIR downloader, Hα & Ca II IRT stager
 │       ├── streaming.py              # Zero-copy float32/float64 memmap store
 │       └── splits.py                 # Chronological time-disjoint train/val/test splitter
 ├── scripts/
 │   ├── train_prism_rv.py             # Reproducible joint training & 3-benchmark evaluation
-│   ├── hunt_exoplanets.py            # Zero-shot blind exoplanet hunt (HARPS / ESPRESSO)
+│   ├── hunt_exoplanets.py            # Zero-shot blind exoplanet hunt (HARPS / ESPRESSO / CARMENES + Gaia DR4)
 │   ├── vet_candidate_gp.py           # Stage 2 temporal QP-GP + multi-diagnostic candidate vetting
 │   ├── stage_harpsn_solar.py         # Public DACE 10-year HARPS-N Solar Cycle stager
 │   └── plot_benchmarks.py            # Regenerates docs/figures/prism_rv_benchmarks.png
@@ -140,6 +153,8 @@ prism-rv/
 - **[PRISM-RV Technical Paper](docs/PRISM_RV_TECHNICAL_PAPER.md)** — Mathematical formulation, physical interpretability of learned expert weights, and full EPRV benchmarks.
 - **[LaTeX Manuscript](docs/main.tex)** ([PDF](docs/main.pdf)) — Standalone 8-page paper source and compiled PDF.
 - **[Benchmark Report](benchmarks/results/BENCHMARK_REPORT.md)** — Full 13-algorithm EPRV comparison, 8-star VLT ESPRESSO transfer, and runtime benchmarks.
+- **[Gaia DR4 Stratified HARPS Benchmark](benchmarks/results_gaia_dr4/BENCHMARK_REPORT.md)** — Zero-shot evaluation on fresh Gaia-DR4-vetted known hosts, quiets, and unknowns.
+- **[CARMENES DR1 VISNIR Benchmark](benchmarks/results_carmenes/BENCHMARK_REPORT.md)** — 27-parameter `PRISM-RV-VISNIR` head-to-head M-dwarf evaluation on CARMENES DR1.
 - **Zenodo Archive:** [https://doi.org/10.5281/zenodo.24872558](https://doi.org/10.5281/zenodo.24872558)
 
 ## License

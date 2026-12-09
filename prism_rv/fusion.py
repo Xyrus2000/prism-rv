@@ -31,6 +31,7 @@ from prism_rv.preprocess import HARPS_FIBER_UPGRADE_BJD, compute_template, load_
 INSTRUMENT_UPGRADE_BJDS: dict[str, tuple[float, ...]] = {
     "HARPS": (HARPS_FIBER_UPGRADE_BJD,),             # May 2015 octagonal fiber upgrade
     "CORALIE": (2454250.0, 2456970.0),               # June 2007 (C07) & Nov 2014 (C14) upgrades
+    "SOPHIE_HR": (2455730.0,),                       # June 2011 SOPHIE+ octagonal fiber upgrade
 }
 
 

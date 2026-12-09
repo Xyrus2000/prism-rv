@@ -401,3 +401,124 @@ def test_gls_bootstrap_fap_and_window_function() -> None:
     assert win["window_power"].shape == gls["power"].shape
     assert 0.0 <= float(np.min(win["window_power"]))
     assert float(np.max(win["window_power"])) <= 1.0 + 1e-9
+
+
+def test_gaia_dr4_client_and_astrometric_vetting() -> None:
+    from unittest.mock import MagicMock, patch
+    from prism_rv.data.gaia_dr4 import query_gaia_dr4_source, vet_gaia_dr4_astrometry
+
+    cone_resp = MagicMock()
+    cone_resp.status_code = 200
+    cone_resp.json.return_value = {
+        "data": [
+            [1234567890123456789, 215.5731, -28.0812, 27.61, 0.02, 7.21, 0.903, "SINGLE_STAR", 5780.0, False],
+            [9876543210987654321, 215.5800, -28.0900, 1.20, 0.15, 14.50, 1.05, "SINGLE_STAR", 4800.0, False],
+        ]
+    }
+    nss_resp = MagicMock()
+    nss_resp.status_code = 200
+    nss_resp.json.return_value = {"data": [[0]]}
+
+    with patch("prism_rv.data.gaia_dr4.requests.get", side_effect=[cone_resp, nss_resp]):
+        src = query_gaia_dr4_source(215.5730, -28.0810)
+
+    assert src is not None
+    assert src.source_id == 1234567890123456789
+    assert src.non_single_star == 0
+    assert src.distance_pc is not None and abs(src.distance_pc - 1000.0 / 27.61) < 1e-6
+
+    vet_ok = vet_gaia_dr4_astrometry(src, max_ruwe=1.4)
+    assert vet_ok["available"] is True
+    assert vet_ok["is_single_star_ok"] is True
+    assert vet_ok["flags"] == []
+
+    # High-RUWE + NSS + SB2 binary should be flagged
+    bad_src = type(src)(**{**src.to_dict(), "ruwe": 2.15, "non_single_star": 1, "rv_assumed_sb2": True})
+    vet_bad = vet_gaia_dr4_astrometry(bad_src, max_ruwe=1.4)
+    assert vet_bad["is_single_star_ok"] is False
+    assert vet_bad["ruwe_ok"] is False
+    assert vet_bad["nss_ok"] is False
+    assert len(vet_bad["flags"]) == 3
+
+    # Missing Gaia data should not crash or reject
+    vet_none = vet_gaia_dr4_astrometry(None)
+    assert vet_none["available"] is False
+    assert vet_none["is_single_star_ok"] is True
+
+
+def test_ohp_specs_lsf_convolution_and_adaptive_depth_bins() -> None:
+    from prism_rv import ELODIE, SOPHIE_HE, SOPHIE_HR
+    from prism_rv.contracts import INSTRUMENT_REGISTRY
+    from prism_rv.data.ohp_spectrographs import convolve_to_instrument_lsf
+
+    assert SOPHIE_HR.name in INSTRUMENT_REGISTRY and SOPHIE_HR.resolving_power == 75_000.0
+    assert SOPHIE_HE.name in INSTRUMENT_REGISTRY and SOPHIE_HE.resolving_power == 40_000.0
+    assert ELODIE.name in INSTRUMENT_REGISTRY and ELODIE.resolving_power == 42_000.0
+
+    grid = LogLambdaGridSpec.from_instrument(HARPS, num_pixels=1024)
+    tpl = _synthetic_template(n_orders=2, length=1024).numpy()
+    sig = np.full_like(tpl, 0.005)
+
+    # Broadening HARPS (115k) -> ELODIE (42k) should dilute peak depth while conserving mean absorption
+    tpl_el, sig_el = convolve_to_instrument_lsf(tpl, sig, grid, source_r=HARPS.resolving_power, target_r=ELODIE.resolving_power)
+    assert float(np.max(1.0 - tpl_el)) < float(np.max(1.0 - tpl))
+    assert abs(float(np.mean(1.0 - tpl_el)) - float(np.mean(1.0 - tpl))) < 1e-4
+    assert float(np.mean(sig_el)) < float(np.mean(sig))
+
+    # Adaptive depth bins should extract finite features cleanly on broadened ELODIE-resolution spectra
+    ext = PhysicsInvariantRVModel(grid, torch.from_numpy(tpl_el), num_orders=2, hidden_dim=0, adaptive_depth_bins=True).eval()
+    f_batch = torch.from_numpy(tpl_el[None, :, :]).repeat(4, 1, 1)
+    s_batch = torch.from_numpy(sig_el[None, :, :]).repeat(4, 1, 1)
+    dq_batch = torch.ones_like(f_batch)
+    ec_batch = torch.tensor([[0.0, ELODIE.default_lsf_fwhm_km_s, 1.2, 120.0]] * 4, dtype=torch.float32)
+    v0, feats = ext.extract_physics_features(f_batch, s_batch, dq_batch, ec_batch)
+    assert torch.isfinite(v0).all() and torch.isfinite(feats).all()
+
+
+def test_prism_rv_visnir_model_doppler_invariance_and_carmenes_url() -> None:
+    from prism_rv import CARMENES_NIR, CARMENES_VIS, PRISMRVVisNIRModel
+    from prism_rv.data.carmenes import accref_to_static_fits_url
+
+    assert CARMENES_VIS.resolving_power == 94_600.0 and CARMENES_NIR.resolving_power == 80_400.0
+    static_url = accref_to_static_fits_url(
+        "http://dc.g-vo.org/getproduct/carmenes/data/J20450%2B444/car-20160423T04h04m54s-sci-gtoc-vis_A.fits"
+    )
+    assert static_url == "https://dc.g-vo.org/carmenes/q/sdl/static/J20450+444/car-20160423T04h04m54s-sci-gtoc-vis_A.fits"
+
+    grid = LogLambdaGridSpec.from_instrument(CARMENES_VIS, num_pixels=1024)
+    tpl = _synthetic_template(n_orders=4, length=1024)
+    model = PRISMRVVisNIRModel(n_features=8, n_experts=3).eval()
+    assert sum(p.numel() for p in model.parameters()) == 27
+    with torch.no_grad():
+        model.expert_weights.copy_(torch.randn_like(model.expert_weights) * 0.5)
+
+    ext = PhysicsInvariantRVModel(grid, tpl, num_orders=4, hidden_dim=0).eval()
+    clean_4 = (0, 1, 2, 3, 40 - 11, 41 - 11)
+    v_true = np.array([-8.0, 0.0, 5.5, 11.0, -3.2, 4.1], dtype=np.float64)
+    flux = fourier_doppler_shift_1d(tpl.unsqueeze(0).expand(v_true.size, -1, -1), torch.from_numpy(v_true), grid).numpy()
+    sig = np.full_like(flux, 0.005)
+    dq = np.ones_like(flux)
+    ec = np.array([[5.0, CARMENES_VIS.default_lsf_fwhm_km_s, 1.2, 85.0]] * v_true.size, dtype=np.float32)
+    ha = np.array([0.82, 0.85, 0.81, 0.88, 0.83, 0.84], dtype=np.float64)
+    irt = np.array([0.55, 0.56, 0.54, 0.58, 0.55, 0.56], dtype=np.float64)
+
+    # Exact Doppler-gauge invariance: adding +17.5 m/s must shift prediction by exactly +17.5 m/s
+    rv_base = model.predict_star(
+        ext, torch.ones(1, 8), flux, sig, dq, ec, tpl.unsqueeze(0), torch.device("cpu"),
+        clean_idx=clean_4, halpha_index=ha, caii_irt_index=irt,
+    )
+    flux_shifted = fourier_doppler_shift_1d(
+        tpl.unsqueeze(0).expand(v_true.size, -1, -1), torch.from_numpy(v_true + 17.5), grid
+    ).numpy()
+    rv_shifted = model.predict_star(
+        ext, torch.ones(1, 8), flux_shifted, sig, dq, ec, tpl.unsqueeze(0), torch.device("cpu"),
+        clean_idx=clean_4, halpha_index=ha, caii_irt_index=irt,
+    )
+    assert float(np.max(np.abs((rv_shifted - rv_base) - 17.5))) < 1e-2
+
+    # NIR-only graceful fallback (no H-alpha or Ca II IRT)
+    rv_nir = model.predict_star(
+        ext, torch.ones(1, 8), flux, sig, dq, ec, tpl.unsqueeze(0), torch.device("cpu"),
+        clean_idx=clean_4, halpha_index=None, caii_irt_index=None,
+    )
+    assert np.isfinite(rv_nir).all()

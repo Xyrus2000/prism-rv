@@ -180,8 +180,66 @@ NEID = InstrumentSpec(
     num_orders=122,
 )
 
+SOPHIE_HR = InstrumentSpec(
+    name="SOPHIE_HR",
+    resolving_power=75_000.0,
+    delta_v_km_s=1.30,
+    wave_min_angstrom=3872.0,
+    wave_max_angstrom=6943.0,
+    num_orders=39,
+)
+
+SOPHIE_HE = InstrumentSpec(
+    name="SOPHIE_HE",
+    resolving_power=40_000.0,
+    delta_v_km_s=2.50,
+    wave_min_angstrom=3872.0,
+    wave_max_angstrom=6943.0,
+    num_orders=39,
+)
+
+ELODIE = InstrumentSpec(
+    name="ELODIE",
+    resolving_power=42_000.0,
+    delta_v_km_s=2.40,
+    wave_min_angstrom=3895.0,
+    wave_max_angstrom=6815.0,
+    num_orders=67,
+)
+
+CARMENES_VIS = InstrumentSpec(
+    name="CARMENES_VIS",
+    resolving_power=94_600.0,
+    delta_v_km_s=1.30,
+    wave_min_angstrom=5200.0,
+    wave_max_angstrom=9600.0,
+    num_orders=61,
+)
+
+CARMENES_NIR = InstrumentSpec(
+    name="CARMENES_NIR",
+    resolving_power=80_400.0,
+    delta_v_km_s=1.30,
+    wave_min_angstrom=9600.0,
+    wave_max_angstrom=17100.0,
+    num_orders=28,
+)
+
 INSTRUMENT_REGISTRY: dict[str, InstrumentSpec] = {
-    spec.name: spec for spec in (HARPS_N_SOLAR, HARPS, ESPRESSO, CORALIE, EXPRES, NEID)
+    spec.name: spec
+    for spec in (
+        HARPS_N_SOLAR,
+        HARPS,
+        ESPRESSO,
+        CORALIE,
+        EXPRES,
+        NEID,
+        SOPHIE_HR,
+        SOPHIE_HE,
+        ELODIE,
+        CARMENES_VIS,
+        CARMENES_NIR,
+    )
 }
 
 

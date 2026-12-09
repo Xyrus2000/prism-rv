@@ -37,6 +37,13 @@ import torch
 from prism_rv.astro_methods import compute_ccf_and_indicators
 from prism_rv.baselines import TemplateMatchingBaseline
 from prism_rv.contracts import HARPS, LogLambdaGridSpec
+from prism_rv.data.carmenes import (
+    download_carmenes_fits,
+    query_carmenes_objects,
+    query_carmenes_spectra,
+    select_well_spaced_carmenes,
+    stage_carmenes_star,
+)
 from prism_rv.data.eso_harps import (
     CohortTarget,
     ESO_TAP_SYNC_URL,
@@ -45,10 +52,12 @@ from prism_rv.data.eso_harps import (
     select_well_spaced_epochs,
     stage_eso_harps_star,
 )
+from prism_rv.data.gaia_dr4 import query_gaia_dr4_source, vet_gaia_dr4_astrometry
 from prism_rv.data.streaming import RVMemmapStore
 from prism_rv.orbits import estimate_planet_mass_sini, fit_circular_semi_amplitude
 from prism_rv.metrics import compute_gls_periodogram
 from prism_rv.model import BoundedMoELinearRV, PhysicsInvariantRVModel, V9_MOE_CLEAN_IDX
+from prism_rv.visnir_model import PRISMRVVisNIRModel
 from prism_rv.preprocess import (
     align_harps_fiber_offset as _align_harps_fiber_offset,
     compute_two_pass_template as _compute_two_pass_template,
@@ -182,6 +191,8 @@ def discover_unconfirmed_harps_targets(
     min_snr: float = 55.0,
     min_span_days: float = 700.0,
     require_sharp_gk: bool = True,
+    filter_gaia_dr4_binaries: bool = True,
+    max_ruwe: float = 1.4,
     exclude_coords: list[tuple[float, float]] | None = None,
     instrument_name: str = "HARPS",
 ) -> list[dict[str, Any]]:
@@ -240,6 +251,15 @@ def discover_unconfirmed_harps_targets(
                 )
                 continue
 
+        gaia_src = query_gaia_dr4_source(ra_f, dec_f)
+        gaia_vet = vet_gaia_dr4_astrometry(gaia_src, max_ruwe=max_ruwe)
+        if filter_gaia_dr4_binaries and not gaia_vet["is_single_star_ok"]:
+            print(
+                f"  [SKIP gaia_dr4 ] {str(name):14s} | n={int(n_obs):3d} | {', '.join(gaia_vet['flags'])}",
+                flush=True,
+            )
+            continue
+
         star_id = str(name).strip().replace(" ", "_")
         entry = {
             "star_id": star_id,
@@ -255,6 +275,8 @@ def discover_unconfirmed_harps_targets(
             "snr_avg": float(snr_avg),
             "stellar_mass_msun": float(est_mass),
             "known_planets_nasa": [],
+            "gaia_dr4": gaia_src.to_dict() if gaia_src is not None else None,
+            "gaia_dr4_vetting": gaia_vet,
         }
         selected.append(entry)
         print(
@@ -268,6 +290,73 @@ def discover_unconfirmed_harps_targets(
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(selected, indent=2), encoding="utf-8")
     print(f"\nSaved {len(selected)} sharp-lined unconfirmed HARPS targets to {out_json}", flush=True)
+    return selected
+
+
+def discover_unconfirmed_carmenes_targets(
+    out_json: Path,
+    *,
+    num_targets: int = 25,
+    min_obs: int = 45,
+    max_obs: int = 260,
+    filter_gaia_dr4_binaries: bool = True,
+    max_ruwe: float = 1.4,
+    exclude_coords: list[tuple[float, float]] | None = None,
+) -> list[dict[str, Any]]:
+    """Query GAVO CARMENES DR1 + NASA Exoplanet Archive + Gaia DR4 for unconfirmed M dwarfs."""
+    print(f"Querying GAVO TAP carmenes.objects (nspect={min_obs}..{max_obs})...", flush=True)
+    objs = query_carmenes_objects(min_obs=min_obs, max_obs=max_obs, limit=200)
+    print(f"Found {len(objs)} CARMENES DR1 M dwarfs. Cross-matching NASA + Gaia DR4...", flush=True)
+
+    selected: list[dict[str, Any]] = []
+    seen_coords: list[tuple[float, float]] = list(exclude_coords or [])
+    for obj in objs:
+        ra_f, dec_f = float(obj["ra_deg"]), float(obj["dec_deg"])
+        if not (np.isfinite(ra_f) and np.isfinite(dec_f)):
+            continue
+        if any(abs(ra_f - r0) < 0.05 and abs(dec_f - d0) < 0.05 for r0, d0 in seen_coords):
+            continue
+        seen_coords.append((ra_f, dec_f))
+
+        rem = obj.get("remarks", "").lower()
+        if any(tok in rem for tok in ("sb2", "sb1", "binary")):
+            continue
+        known = check_nasa_exoplanet_archive(ra_f, dec_f)
+        if known:
+            print(f"  [SKIP known host] {obj['karmn']:14s} | n={obj['nspect']:3d} | known: {', '.join(known[:3])}", flush=True)
+            continue
+
+        gaia_src = query_gaia_dr4_source(ra_f, dec_f)
+        gaia_vet = vet_gaia_dr4_astrometry(gaia_src, max_ruwe=max_ruwe)
+        if filter_gaia_dr4_binaries and not gaia_vet["is_single_star_ok"]:
+            print(f"  [SKIP gaia_dr4 ] {obj['karmn']:14s} | {', '.join(gaia_vet['flags'])}", flush=True)
+            continue
+
+        entry = {
+            "star_id": obj["karmn"],
+            "karmn": obj["karmn"],
+            "target_name": obj["name"] or obj["karmn"],
+            "sp_type": f"M ({obj['teff_k']:.0f}K)",
+            "teff_k": obj["teff_k"],
+            "ra_deg": ra_f,
+            "dec_deg": dec_f,
+            "n_obs_carmenes": int(obj["nspect"]),
+            "stellar_mass_msun": float(obj.get("mass_msun", 0.35)),
+            "known_planets_nasa": [],
+            "gaia_dr4": gaia_src.to_dict() if gaia_src is not None else None,
+            "gaia_dr4_vetting": gaia_vet,
+        }
+        selected.append(entry)
+        print(
+            f"  [UNCONFIRMED #{len(selected):2d}] {obj['karmn']:14s} | Teff={obj['teff_k']:.0f}K | M*={entry['stellar_mass_msun']:.2f} Msun | n={obj['nspect']:3d}",
+            flush=True,
+        )
+        if len(selected) >= num_targets:
+            break
+
+    out_json.parent.mkdir(parents=True, exist_ok=True)
+    out_json.write_text(json.dumps(selected, indent=2), encoding="utf-8")
+    print(f"\nSaved {len(selected)} unconfirmed CARMENES M dwarfs to {out_json}", flush=True)
     return selected
 
 
@@ -421,14 +510,20 @@ def main() -> None:
         default=[],
         help="Optional target JSON file(s) whose coordinates should be excluded during --discover-targets.",
     )
-    parser.add_argument("--instrument", type=str, default="HARPS", choices=["HARPS", "ESPRESSO"])
+    parser.add_argument("--instrument", type=str, default="HARPS", choices=["HARPS", "ESPRESSO", "CARMENES"])
     parser.add_argument("--data-dir", type=Path, default=REPO_ROOT / "data/eso_harps_blind_hunt")
     parser.add_argument("--cache-dir", type=Path, default=REPO_ROOT / "data/eso_harps_fits_cache")
     parser.add_argument(
         "--checkpoint",
         type=Path,
         default=REPO_ROOT / "checkpoints/prism_rv_v95_cahk.pt",
-        help="Path to PRISM-RV checkpoint (default: v9.5 +Ca II H&K; falls back to v9-moe when Ca II H&K is absent).",
+        help="Path to optical PRISM-RV checkpoint (default: v9.5 +Ca II H&K; falls back to v9-moe when Ca II H&K is absent).",
+    )
+    parser.add_argument(
+        "--visnir-checkpoint",
+        type=Path,
+        default=REPO_ROOT / "checkpoints/prism_rv_visnir_v1.pt",
+        help="Path to PRISM-RV-VISNIR checkpoint used when --instrument CARMENES (default: prism_rv_visnir_v1.pt).",
     )
     parser.add_argument(
         "--fallback-checkpoint",
@@ -439,6 +534,17 @@ def main() -> None:
     parser.add_argument("--out-dir", type=Path, default=REPO_ROOT / "runs/blind_hunt")
     parser.add_argument("--max-epochs", type=int, default=100)
     parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument(
+        "--no-gaia-dr4",
+        action="store_true",
+        help="Disable Gaia DR4 RUWE/NSS binary filtering during --discover-targets.",
+    )
+    parser.add_argument(
+        "--max-ruwe",
+        type=float,
+        default=1.4,
+        help="Maximum Gaia DR4 RUWE allowed during target discovery (default: 1.4).",
+    )
     args = parser.parse_args()
 
     if args.discover_targets or not args.targets_json.exists():
@@ -449,16 +555,29 @@ def main() -> None:
                 for item in json.loads(ex_path.read_text(encoding="utf-8")):
                     if "ra_deg" in item and "dec_deg" in item:
                         exclude_coords.append((float(item["ra_deg"]), float(item["dec_deg"])))
-        targets = discover_unconfirmed_harps_targets(
-            args.targets_json,
-            num_targets=args.num_targets,
-            min_obs=args.min_obs,
-            max_obs=args.max_obs,
-            min_snr=args.min_snr,
-            min_span_days=args.min_span_days,
-            exclude_coords=exclude_coords,
-            instrument_name=args.instrument,
-        )
+        if args.instrument == "CARMENES":
+            targets = discover_unconfirmed_carmenes_targets(
+                args.targets_json,
+                num_targets=args.num_targets,
+                min_obs=args.min_obs,
+                max_obs=args.max_obs,
+                filter_gaia_dr4_binaries=not args.no_gaia_dr4,
+                max_ruwe=args.max_ruwe,
+                exclude_coords=exclude_coords,
+            )
+        else:
+            targets = discover_unconfirmed_harps_targets(
+                args.targets_json,
+                num_targets=args.num_targets,
+                min_obs=args.min_obs,
+                max_obs=args.max_obs,
+                min_snr=args.min_snr,
+                min_span_days=args.min_span_days,
+                filter_gaia_dr4_binaries=not args.no_gaia_dr4,
+                max_ruwe=args.max_ruwe,
+                exclude_coords=exclude_coords,
+                instrument_name=args.instrument,
+            )
         if args.discover_targets:
             return
     else:
@@ -467,15 +586,15 @@ def main() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     grid = LogLambdaGridSpec.from_instrument(HARPS, wave_min_angstrom=4200.0, wave_max_angstrom=6200.0, num_pixels=8192)
 
-    # Load pretrained zero-shot PRISM-RV checkpoint (v9.5 +Ca II H&K or 6-feature v9-moe)
-    ckpt_path = args.checkpoint
-    if not ckpt_path.exists() and args.fallback_checkpoint.exists():
+    is_carmenes = args.instrument == "CARMENES"
+    ckpt_path = args.visnir_checkpoint if is_carmenes else args.checkpoint
+    if not is_carmenes and not ckpt_path.exists() and args.fallback_checkpoint.exists():
         print(f"Primary checkpoint {ckpt_path} not found; using fallback {args.fallback_checkpoint}", flush=True)
         ckpt_path = args.fallback_checkpoint
     state = torch.load(ckpt_path, map_location="cpu", weights_only=True)
     if not (isinstance(state, dict) and "moe" in state and "f_scale" in state):
         raise ValueError(f"Checkpoint {ckpt_path} is not a valid PRISM-RV MoE checkpoint (missing 'moe'/'f_scale').")
-    uses_cahk = bool(state.get("uses_cahk", False))
+    uses_cahk = bool(state.get("uses_cahk", False)) and not is_carmenes
     fallback_moe: BoundedMoELinearRV | None = None
     fallback_f_scale: torch.Tensor | None = None
     fallback_clean_idx: tuple[int, ...] = V9_MOE_CLEAN_IDX
@@ -484,7 +603,10 @@ def main() -> None:
     clean_idx = tuple(int(i) for i in state.get("clean_idx", V9_MOE_CLEAN_IDX))
     f_scale = state["f_scale"].to(device)
     n_feat_ckpt = int(f_scale.shape[-1])
-    moe_model = BoundedMoELinearRV(n_features=n_feat_ckpt, n_experts=3).to(device)
+    if is_carmenes:
+        moe_model: BoundedMoELinearRV | PRISMRVVisNIRModel = PRISMRVVisNIRModel(n_features=n_feat_ckpt, n_experts=3).to(device)
+    else:
+        moe_model = BoundedMoELinearRV(n_features=n_feat_ckpt, n_experts=3).to(device)
     moe_model.load_state_dict(state["moe"], strict=True)
     moe_model.eval()
     dummy_tpl = torch.ones(n_orders_ckpt, int(grid.num_pixels), dtype=torch.float32)
@@ -499,7 +621,10 @@ def main() -> None:
             fallback_moe = BoundedMoELinearRV(n_features=int(fallback_f_scale.shape[-1]), n_experts=3).to(device)
             fallback_moe.load_state_dict(fb_state["moe"], strict=True)
             fallback_moe.eval()
-    tag = "v9.5 (+Ca II H&K, 24p)" if uses_cahk else f"v9-moe ({sum(p.numel() for p in moe_model.parameters())}p)"
+    if is_carmenes:
+        tag = f"VISNIR ({sum(p.numel() for p in moe_model.parameters())}p, H-alpha+Ca II IRT)"
+    else:
+        tag = "v9.5 (+Ca II H&K, 24p)" if uses_cahk else f"v9-moe ({sum(p.numel() for p in moe_model.parameters())}p)"
     fb_msg = f" [fallback: {args.fallback_checkpoint.name}]" if fallback_moe is not None else ""
     print(f"Loaded PRISM-RV {tag} from {ckpt_path}{fb_msg}", flush=True)
 
@@ -511,31 +636,54 @@ def main() -> None:
         t0 = time.perf_counter()
         star_dir = args.data_dir / sid
         if not (star_dir / "manifest.json").exists():
-            print(f"\n[{idx}/{len(targets)}] Downloading & staging {sid} (RA={t['ra_deg']:.3f}, Dec={t['dec_deg']:.3f})...", flush=True)
-            rows = query_eso_harps_spectra(
-                t["ra_deg"], t["dec_deg"], min_snr=50.0, max_records=1500, instrument_name=args.instrument
-            )
-            chosen = select_well_spaced_epochs(rows, max_epochs=args.max_epochs, min_spacing_days=0.5)
-            star_cache = args.cache_dir / sid
-            fits_paths: list[Path] = []
-            skipped = 0
-            with ThreadPoolExecutor(max_workers=max(1, int(args.workers))) as pool:
-                futs = [pool.submit(download_eso_dp_id, r["dp_id"], star_cache) for r in chosen]
-                for done_i, fut in enumerate(as_completed(futs), 1):
-                    try:
-                        fits_paths.append(fut.result())
-                    except Exception:
-                        skipped += 1
-                    if done_i == 1 or done_i % 25 == 0 or done_i == len(chosen):
-                        print(
-                            f"    downloaded {len(fits_paths)}/{len(chosen)} (skipped {skipped} proprietary/err, {time.perf_counter() - t0:.1f}s)",
-                            flush=True,
-                        )
-            if len(fits_paths) < 12:
-                print(f"  Skipping {sid}: only {len(fits_paths)} public spectra available.", flush=True)
-                continue
-            ct = CohortTarget(sid, t["ra_deg"], t["dec_deg"], False, None, None, "Blind hunt target", float(t.get("stellar_mass_msun", 1.0)))
-            stage_eso_harps_star(ct, fits_paths, args.data_dir, grid=grid, num_orders=16)
+            if is_carmenes:
+                karmn = str(t.get("karmn", sid))
+                print(f"\n[{idx}/{len(targets)}] Downloading & staging CARMENES {karmn}...", flush=True)
+                star_cache = args.cache_dir / karmn
+                cached_fits = sorted(star_cache.glob("*.fits")) if star_cache.exists() else []
+                if len(cached_fits) >= 12:
+                    fits_paths = cached_fits[: args.max_epochs]
+                else:
+                    rows = query_carmenes_spectra(karmn, min_snr=25.0, max_records=300)
+                    chosen = select_well_spaced_carmenes(rows, max_epochs=args.max_epochs)
+                    fits_paths = []
+                    with ThreadPoolExecutor(max_workers=max(1, int(args.workers))) as pool:
+                        futs = [pool.submit(download_carmenes_fits, r["fits_url"], star_cache) for r in chosen]
+                        for fut in as_completed(futs):
+                            try:
+                                fits_paths.append(fut.result())
+                            except Exception:
+                                pass
+                if len(fits_paths) < 12:
+                    print(f"  Skipping {karmn}: only {len(fits_paths)} CARMENES spectra available.", flush=True)
+                    continue
+                stage_carmenes_star(karmn, fits_paths, args.data_dir, pixels_per_order=2048, meta=t)
+            else:
+                print(f"\n[{idx}/{len(targets)}] Downloading & staging {sid} (RA={t['ra_deg']:.3f}, Dec={t['dec_deg']:.3f})...", flush=True)
+                rows = query_eso_harps_spectra(
+                    t["ra_deg"], t["dec_deg"], min_snr=50.0, max_records=1500, instrument_name=args.instrument
+                )
+                chosen = select_well_spaced_epochs(rows, max_epochs=args.max_epochs, min_spacing_days=0.5)
+                star_cache = args.cache_dir / sid
+                fits_paths = []
+                skipped = 0
+                with ThreadPoolExecutor(max_workers=max(1, int(args.workers))) as pool:
+                    futs = [pool.submit(download_eso_dp_id, r["dp_id"], star_cache) for r in chosen]
+                    for done_i, fut in enumerate(as_completed(futs), 1):
+                        try:
+                            fits_paths.append(fut.result())
+                        except Exception:
+                            skipped += 1
+                        if done_i == 1 or done_i % 25 == 0 or done_i == len(chosen):
+                            print(
+                                f"    downloaded {len(fits_paths)}/{len(chosen)} (skipped {skipped} proprietary/err, {time.perf_counter() - t0:.1f}s)",
+                                flush=True,
+                            )
+                if len(fits_paths) < 12:
+                    print(f"  Skipping {sid}: only {len(fits_paths)} public spectra available.", flush=True)
+                    continue
+                ct = CohortTarget(sid, t["ra_deg"], t["dec_deg"], False, None, None, "Blind hunt target", float(t.get("stellar_mass_msun", 1.0)))
+                stage_eso_harps_star(ct, fits_paths, args.data_dir, grid=grid, num_orders=16)
 
         st = RVMemmapStore(star_dir)
         flux, sig, dq, good_orders = _load_clean_orders(st)
@@ -549,57 +697,86 @@ def main() -> None:
 
         min_k_inst = 0.5 if args.instrument == "ESPRESSO" else 1.8
         clean_ep = _select_clean_template_epochs(flux, dq, order_snr=st.order_snr)
-        # 1. SERVAL cross-check
+        # 1. SERVAL cross-check: unsupervised template-matching baseline (measures raw Doppler
+        #    velocity without stellar-activity correction). Comparing SERVAL vs PRISM-RV verifies
+        #    whether a candidate planet signal survives activity mitigation or was stellar jitter.
         tm = TemplateMatchingBaseline(st.grid).fit(flux[clean_ep], dq[clean_ep])
         rv_tm, _ = tm.predict(flux, sig, dq)
+        drift_arr: np.ndarray | None = None
+        if is_carmenes and (star_dir / "rv_drift_m_s.npy").exists():
+            # Remove simultaneous Fabry-Perot instrumental drift measured on CARMENES fiber B
+            drift_arr = np.asarray(np.load(star_dir / "rv_drift_m_s.npy"), dtype=np.float64).reshape(-1)
+            if drift_arr.size == rv_tm.size:
+                rv_tm = rv_tm - np.where(np.isfinite(drift_arr), drift_arr, 0.0)
         mid_o = min(7, flux.shape[1] - 1)
         res_tm = _vet_candidate(
             bjd, rv_tm, flux[:, mid_o, :], dq[:, mid_o, :], st.grid,
             stellar_mass_msun=float(t.get("stellar_mass_msun", 1.0)), min_k_m_s=min_k_inst,
         )
 
-        # 2. Zero-shot PRISM-RV transfer (2-pass shifted template over clean epochs)
+        # 2. Zero-shot PRISM-RV transfer:
+        #    First build a 2-pass shifted median template (shifts every clean epoch back by -rv_tm
+        #    before averaging so large planetary/binary RV swings don't smear out the line cores).
         tpl_target = _compute_two_pass_template(
             flux, sig, dq, st.grid, epoch_mask=clean_ep, v0_init=rv_tm
         ).unsqueeze(0).to(device)
-        cahk_arr: np.ndarray | None = None
-        cahk_snr_arr: np.ndarray | None = None
-        has_valid_cahk = False
-        cahk_path = star_dir / "cahk_s_index.npy"
-        if uses_cahk and cahk_path.exists():
-            loaded_cahk = np.asarray(np.load(cahk_path), dtype=np.float64).reshape(-1)
-            if loaded_cahk.size == flux.shape[0] and int(np.sum(np.isfinite(loaded_cahk) & (loaded_cahk > 0.0))) >= 3:
-                cahk_arr = loaded_cahk
-                has_valid_cahk = True
-        cahk_snr_path = star_dir / "cahk_snr.npy"
-        if has_valid_cahk and cahk_snr_path.exists():
-            loaded_snr = np.asarray(np.load(cahk_snr_path), dtype=np.float64).reshape(-1)
-            if loaded_snr.size == flux.shape[0] and int(np.sum(np.isfinite(loaded_snr) & (loaded_snr > 0.0))) >= 3:
-                cahk_snr_arr = loaded_snr
-
-        if uses_cahk and not has_valid_cahk and fallback_moe is not None and fallback_f_scale is not None:
-            active_moe, active_scale, active_cidx = fallback_moe, fallback_f_scale, fallback_clean_idx
-            engine_used = "v9-moe (fallback: no Ca II H&K)"
-        else:
-            active_moe, active_scale, active_cidx = moe_model, f_scale, clean_idx
-            engine_used = "v9.5 (+Ca II H&K)" if (uses_cahk and has_valid_cahk) else ("v9.5 (no Ca II H&K)" if uses_cahk else "v9-moe")
-
-        # Handle stars with fewer than 15 clean orders gracefully
-        if flux.shape[1] != extractor.num_orders:
-            ext_star = PhysicsInvariantRVModel(
-                st.grid, tpl_target[0].cpu(), num_orders=flux.shape[1], hidden_dim=0, use_teff_conditioning=False, snr_gate_ref=0.0
+        if is_carmenes:
+            # Red-optical / M-dwarf path: uses linear blaze (poly_degree=1 avoids overfitting
+            # broad TiO molecular bands), 8 clipped Gauss-Newton iters (rejects shifting tellurics),
+            # and H-alpha + Ca II IRT chromospheric activity indices instead of blue Ca II H&K.
+            ha_arr = np.asarray(np.load(star_dir / "halpha_index.npy"), dtype=np.float64) if (star_dir / "halpha_index.npy").exists() else None
+            irt_arr = np.asarray(np.load(star_dir / "caii_irt_index.npy"), dtype=np.float64) if (star_dir / "caii_irt_index.npy").exists() else None
+            ext_vn = PhysicsInvariantRVModel(
+                st.grid, tpl_target[0].cpu(), num_orders=flux.shape[1], poly_degree=1, hidden_dim=0,
+                adaptive_depth_bins=True, gn_iters=8,
             ).to(device).eval()
             base_off = flux.shape[1] - 15
-            c_idx_star = tuple(i if i < 9 else i + base_off for i in active_cidx)
-            rv_ncm = active_moe.predict_star(
-                ext_star, active_scale, flux, sig, dq, ec, tpl_target, device,
-                clean_idx=c_idx_star, cahk_s_index=cahk_arr, cahk_snr=cahk_snr_arr, bjd=bjd,
+            c_idx_star = tuple(i if i < 9 else i + base_off for i in clean_idx)
+            assert isinstance(moe_model, PRISMRVVisNIRModel)
+            rv_ncm = moe_model.predict_star(
+                ext_vn, f_scale, flux, sig, dq, ec, tpl_target, device,
+                clean_idx=c_idx_star, halpha_index=ha_arr, caii_irt_index=irt_arr, rv_drift_m_s=drift_arr,
             )
+            engine_used = "VISNIR (H-alpha + Ca II IRT)"
         else:
-            rv_ncm = active_moe.predict_star(
-                extractor, active_scale, flux, sig, dq, ec, tpl_target, device,
-                clean_idx=active_cidx, cahk_s_index=cahk_arr, cahk_snr=cahk_snr_arr, bjd=bjd,
-            )
+            cahk_arr: np.ndarray | None = None
+            cahk_snr_arr: np.ndarray | None = None
+            has_valid_cahk = False
+            cahk_path = star_dir / "cahk_s_index.npy"
+            if uses_cahk and cahk_path.exists():
+                loaded_cahk = np.asarray(np.load(cahk_path), dtype=np.float64).reshape(-1)
+                if loaded_cahk.size == flux.shape[0] and int(np.sum(np.isfinite(loaded_cahk) & (loaded_cahk > 0.0))) >= 3:
+                    cahk_arr = loaded_cahk
+                    has_valid_cahk = True
+            cahk_snr_path = star_dir / "cahk_snr.npy"
+            if has_valid_cahk and cahk_snr_path.exists():
+                loaded_snr = np.asarray(np.load(cahk_snr_path), dtype=np.float64).reshape(-1)
+                if loaded_snr.size == flux.shape[0] and int(np.sum(np.isfinite(loaded_snr) & (loaded_snr > 0.0))) >= 3:
+                    cahk_snr_arr = loaded_snr
+
+            if uses_cahk and not has_valid_cahk and fallback_moe is not None and fallback_f_scale is not None:
+                active_moe, active_scale, active_cidx = fallback_moe, fallback_f_scale, fallback_clean_idx
+                engine_used = "v9-moe (fallback: no Ca II H&K)"
+            else:
+                active_moe, active_scale, active_cidx = moe_model, f_scale, clean_idx
+                engine_used = "v9.5 (+Ca II H&K)" if (uses_cahk and has_valid_cahk) else ("v9.5 (no Ca II H&K)" if uses_cahk else "v9-moe")
+
+            assert isinstance(active_moe, BoundedMoELinearRV)
+            if flux.shape[1] != extractor.num_orders:
+                ext_star = PhysicsInvariantRVModel(
+                    st.grid, tpl_target[0].cpu(), num_orders=flux.shape[1], hidden_dim=0, use_teff_conditioning=False, snr_gate_ref=0.0
+                ).to(device).eval()
+                base_off = flux.shape[1] - 15
+                c_idx_star = tuple(i if i < 9 else i + base_off for i in active_cidx)
+                rv_ncm = active_moe.predict_star(
+                    ext_star, active_scale, flux, sig, dq, ec, tpl_target, device,
+                    clean_idx=c_idx_star, cahk_s_index=cahk_arr, cahk_snr=cahk_snr_arr, bjd=bjd,
+                )
+            else:
+                rv_ncm = active_moe.predict_star(
+                    extractor, active_scale, flux, sig, dq, ec, tpl_target, device,
+                    clean_idx=active_cidx, cahk_s_index=cahk_arr, cahk_snr=cahk_snr_arr, bjd=bjd,
+                )
         res_ncm = _vet_candidate(
             bjd, rv_ncm, flux[:, mid_o, :], dq[:, mid_o, :], st.grid,
             stellar_mass_msun=float(t.get("stellar_mass_msun", 1.0)), min_k_m_s=min_k_inst,
@@ -626,6 +803,8 @@ def main() -> None:
                 "engine": engine_used,
                 "num_epochs": int(flux.shape[0]),
                 "span_days": float(bjd[-1] - bjd[0]),
+                "gaia_dr4": t.get("gaia_dr4"),
+                "gaia_dr4_vetting": t.get("gaia_dr4_vetting"),
                 "serval_tm": {k: v for k, v in res_tm.items() if k not in ("periods_days", "power")},
                 "ncm_rv_transfer": {k: v for k, v in res_ncm.items() if k not in ("periods_days", "power")},
             }
