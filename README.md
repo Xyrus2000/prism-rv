@@ -4,6 +4,8 @@
 
 `PRISM-RV` is a lightweight (**24-parameter**), zero-shot, Doppler-gauge-invariant and systemic-velocity-invariant (`v_sys`-invariant) radial velocity (RV) activity-mitigation model for extreme-precision optical echelle spectrographs (`HARPS`, `HARPS-N`, `ESPRESSO`).
 
+> **Note:** This is an independent open-source research codebase for zero-shot EPRV activity mitigation and exploratory candidate vetting—flagged signals are intended for Stage 2 Gaussian Process and multi-archive follow-up rather than standalone planetary confirmation.
+
 Starting from an exact `float64` Fourier-phase Gauss–Newton Doppler residual `r₀ = shift(F_deblazed, -v₀) - s₀` around a star's frozen median template `s₀`, `PRISM-RV` extracts **six closed-form all-order photospheric line-shape moments** plus the **fractional chromospheric Ca II H&K S-index** (`(S - S_med) / S_med`) and routes them through a **Bounded RBF-Softmax Mixture of 3 Spectral-Type Linear Experts (`[F, G/Sun, K]`)** modulated by a **monotonic `sigmoid(log SNR)` Wiener gate**.
 
 ![PRISM-RV Multi-Benchmark Comparison](docs/figures/prism_rv_benchmarks.png)
@@ -75,6 +77,8 @@ model.load_state_dict(state["moe"], strict=True)
 ```
 
 ### 4. Blind Exoplanet Hunt & Stage 2 GP Candidate Vetting
+*(Note: `data/` is gitignored and starts empty; `hunt_exoplanets.py` automatically downloads and stages public ESO Phase 3 / CARMENES DR1 spectra into `data/` on first run, while `scripts/stage_harpsn_solar.py` and `scripts/download_eso_harps_cohort.py` stage the Solar and HARPS cohort datasets for `run_benchmarks.py`.)*
+
 ```bash
 # Discover unconfirmed bright FGK stars (ESO Phase 3 TAP + NASA + SIMBAD + Gaia DR4 RUWE/NSS vetting)
 python scripts/hunt_exoplanets.py --discover-targets --num-targets 25 --targets-json targets.json
