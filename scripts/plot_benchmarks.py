@@ -4,6 +4,7 @@ directly from archived benchmark JSONs and the saved v9-moe checkpoint.
 
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 import sys
@@ -16,19 +17,27 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-import torch
 
-from prism_rv.model import BoundedMoELinearRV
+from prism_rv.backend import load_prism_rv_checkpoint
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate 4-panel PRISM-RV benchmark comparison figure.")
+    parser.add_argument(
+        "--backend",
+        type=str,
+        default="auto",
+        choices=["auto", "numpy", "torch"],
+        help="PRISM-RV compute core used to load the checkpoint (default: auto).",
+    )
+    args = parser.parse_args()
+
     bench = json.loads((REPO_ROOT / "checkpoints" / "benchmark_summary.json").read_text(encoding="utf-8"))
     v9 = bench["v9_moe"]
     v95 = bench["v95_cahk"]
-    ckpt = torch.load(REPO_ROOT / "checkpoints" / "prism_rv_v95_cahk.pt", map_location="cpu", weights_only=True)
-    moe = BoundedMoELinearRV(n_features=7, n_experts=3)
-    moe.load_state_dict(ckpt["moe"])
-    ew = moe.expert_weights.detach().numpy()  # [3, 7]
+    eng = load_prism_rv_checkpoint(REPO_ROOT / "checkpoints" / "prism_rv_v95_cahk.json", backend=args.backend)
+    ew_raw = eng.model.expert_weights
+    ew = ew_raw.detach().cpu().numpy() if hasattr(ew_raw, "detach") else np.asarray(ew_raw, dtype=np.float64)  # [3, 7]
 
     fig, axes = plt.subplots(2, 2, figsize=(13.5, 9.2), dpi=180)
     plt.rcParams.update({"font.size": 9})

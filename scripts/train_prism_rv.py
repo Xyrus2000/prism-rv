@@ -25,15 +25,20 @@ if str(REPO_ROOT) not in sys.path:
 
 from astropy.io import fits
 import numpy as np
-import torch
-from torch.nn import functional as F
 
+from prism_rv.backend import export_checkpoint_to_json, resolve_backend
 from prism_rv.baselines import TemplateMatchingBaseline
 from prism_rv.data.splits import make_time_disjoint_splits
 from prism_rv.data.streaming import RVMemmapStore
 from prism_rv.metrics import compute_gls_periodogram
-from prism_rv.model import BoundedMoELinearRV, PhysicsInvariantRVModel, V9_MOE_CLEAN_IDX, compute_relative_cahk
-from prism_rv.preprocess import align_harps_fiber_offset, compute_template, load_clean_orders
+from prism_rv.numpy_engine import (
+    BoundedMoELinearRVNP,
+    PhysicsInvariantExtractorNP,
+    V9_MOE_CLEAN_IDX,
+    compute_relative_cahk,
+    compute_template_np,
+)
+from prism_rv.preprocess import align_harps_fiber_offset, load_clean_orders
 
 NAMES_7 = ["chrom_rv_slope", "depth_mean", "fwhm_mean", "bis_mean", "v_shallow_minus_deep", "core_fill_in", "cahk_rel_S"]
 
@@ -105,29 +110,46 @@ def _iterative_planet_search(bjd: np.ndarray, rv: np.ndarray, *, max_planets: in
     return {"resid_rms_m_s": float(np.std(resid)), "gls_fap": best_fap}
 
 
-@torch.no_grad()
 def _extract_star_v0_feats(
-    extractor: PhysicsInvariantRVModel,
+    extractor: object,
     f: np.ndarray,
     s: np.ndarray,
     dq: np.ndarray,
     ec: np.ndarray,
-    tpl: torch.Tensor,
-    device: torch.device,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    extractor.eval()
-    extractor.stellar_template.copy_(tpl)
-    v0_l, f_l = [], []
-    for i in range(0, f.shape[0], 32):
-        v0_b, f_b = extractor.extract_physics_features(
-            torch.from_numpy(f[i : i + 32]).to(device),
-            torch.from_numpy(s[i : i + 32]).to(device),
-            torch.from_numpy(dq[i : i + 32]).to(device),
-            torch.from_numpy(ec[i : i + 32]).to(device),
-        )
-        v0_l.append(v0_b)
-        f_l.append(f_b)
-    return torch.cat(v0_l, dim=0), torch.cat(f_l, dim=0)
+    tpl: np.ndarray,
+    *,
+    backend: str = "numpy",
+    device: object = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    if backend == "numpy":
+        assert isinstance(extractor, PhysicsInvariantExtractorNP)
+        extractor.set_template(tpl)
+        v0_l, f_l = [], []
+        for i in range(0, f.shape[0], 32):
+            v0_b, f_b = extractor.extract_physics_features(
+                f[i : i + 32], s[i : i + 32], dq[i : i + 32], ec[i : i + 32]
+            )
+            v0_l.append(v0_b)
+            f_l.append(f_b)
+        return np.concatenate(v0_l, axis=0), np.concatenate(f_l, axis=0)
+
+    import torch
+
+    extractor.eval()  # type: ignore[attr-defined]
+    tpl_t = torch.from_numpy(tpl).unsqueeze(0).to(device)
+    extractor.stellar_template.copy_(tpl_t)  # type: ignore[attr-defined]
+    v0_l_t, f_l_t = [], []
+    with torch.no_grad():
+        for i in range(0, f.shape[0], 32):
+            v0_b, f_b = extractor.extract_physics_features(  # type: ignore[attr-defined]
+                torch.from_numpy(f[i : i + 32]).to(device),
+                torch.from_numpy(s[i : i + 32]).to(device),
+                torch.from_numpy(dq[i : i + 32]).to(device),
+                torch.from_numpy(ec[i : i + 32]).to(device),
+            )
+            v0_l_t.append(v0_b)
+            f_l_t.append(f_b)
+    return torch.cat(v0_l_t, dim=0).cpu().numpy(), torch.cat(f_l_t, dim=0).cpu().numpy()
 
 
 def _backfill_cahk_for_star(data_root: Path, star_dir: Path, sid: str, target_bjd: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -207,38 +229,51 @@ def _backfill_cahk_for_star(data_root: Path, star_dir: Path, sid: str, target_bj
 
 
 def _extract_7d(
-    extractor: PhysicsInvariantRVModel,
+    extractor: object,
     f: np.ndarray,
     s: np.ndarray,
     dq: np.ndarray,
     ec: np.ndarray,
     cahk_rel: np.ndarray,
-    tpl: torch.Tensor,
-    device: torch.device,
-    med6: torch.Tensor | None = None,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    v0, feats_full = _extract_star_v0_feats(extractor, f, s, dq, ec, tpl, device)
+    tpl: np.ndarray,
+    *,
+    backend: str = "numpy",
+    device: object = None,
+    med6: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    v0, feats_full = _extract_star_v0_feats(extractor, f, s, dq, ec, tpl, backend=backend, device=device)
     f6 = feats_full[:, list(V9_MOE_CLEAN_IDX)]
     if med6 is None:
-        med6 = torch.median(f6, dim=0, keepdim=True).values
-    f6_c = torch.clamp(f6 - med6, -10.0, 10.0)
-    cahk_t = torch.from_numpy(cahk_rel[:, None]).to(device=device, dtype=torch.float32)
-    f7 = torch.cat([f6_c, cahk_t], dim=-1)
-    z_val = float(np.clip((float((1.0 - tpl).mean().item()) - 0.12) / 0.05, -2.5, 2.5))
-    z_t = torch.full((f7.shape[0],), z_val, device=device, dtype=torch.float32)
-    snr_t = torch.from_numpy(np.clip(ec[:, 3], 10.0, 600.0).astype(np.float32)).to(device)
-    return v0, f7, z_t, snr_t, med6
+        med6 = np.median(f6, axis=0, keepdims=True)
+    f6_c = np.clip(f6 - med6, -10.0, 10.0).astype(np.float32)
+    f7 = np.concatenate([f6_c, cahk_rel[:, None].astype(np.float32)], axis=-1)
+    z_val = float(np.clip((float(np.mean(1.0 - tpl)) - 0.12) / 0.05, -2.5, 2.5))
+    z_arr = np.full((f7.shape[0],), z_val, dtype=np.float32)
+    snr_arr = np.clip(ec[:, 3], 10.0, 600.0).astype(np.float32)
+    return v0, f7, z_arr, snr_arr, med6
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train & benchmark PRISM-RV v9.5 (+Ca II H&K, 24 params).")
     parser.add_argument("--data-root", type=Path, default=Path("data"), help="Root directory containing staged datasets.")
     parser.add_argument("--out-dir", type=Path, default=REPO_ROOT / "checkpoints", help="Directory to save checkpoint & summary.")
+    parser.add_argument(
+        "--backend",
+        type=str,
+        default="auto",
+        choices=["auto", "numpy", "torch"],
+        help="PRISM-RV compute core: 'numpy' (NumPy/SciPy L-BFGS-B), 'torch' (PyTorch LBFGS), or 'auto' (default: auto).",
+    )
     parser.add_argument("--gate-cahk-during-train", action="store_true", help="Apply blue-order Ca II H&K SNR gate during training (default: inference-only).")
     args = parser.parse_args()
 
+    backend = resolve_backend(args.backend)
     data_root = args.data_root
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = None
+    if backend == "torch":
+        import torch
+
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     t0 = time.perf_counter()
 
     loaded_harps: list[tuple[str, Path, RVMemmapStore]] = []
@@ -257,10 +292,16 @@ def main() -> None:
     keep_orders = sorted(common_orders)[:15]
     n_orders = len(keep_orders)
     ref_grid = loaded_harps[0][2].grid
-    dummy_tpl = torch.ones(n_orders, int(ref_grid.num_pixels), dtype=torch.float32)
-    extractor = PhysicsInvariantRVModel(ref_grid, dummy_tpl, num_orders=n_orders, hidden_dim=0).to(device)
+    dummy_tpl = np.ones((n_orders, int(ref_grid.num_pixels)), dtype=np.float32)
+    if backend == "numpy":
+        extractor: object = PhysicsInvariantExtractorNP(ref_grid, dummy_tpl, num_orders=n_orders, fft_workers=1)
+    else:
+        import torch
+        from prism_rv.model import PhysicsInvariantRVModel
 
-    print(f"Loading Ca II H&K & extracting 7-D features for {len(loaded_harps)} HARPS stars + Sun...", flush=True)
+        extractor = PhysicsInvariantRVModel(ref_grid, torch.from_numpy(dummy_tpl), num_orders=n_orders, hidden_dim=0).to(device)
+
+    print(f"Loading Ca II H&K & extracting 7-D features for {len(loaded_harps)} HARPS stars + Sun [core={backend}]...", flush=True)
     tr_harps, va_harps, te_harps = [], [], []
     for sid, p, st in loaded_harps:
         bjd = np.asarray(st.bjd, dtype=np.float64)
@@ -277,9 +318,8 @@ def main() -> None:
             s_all[:, o_i, :] = np.maximum(s_all[:, o_i, :], max(1e-4, 0.25 * med_s))
         ec_all = np.stack([st.berv_km_s, st.lsf_fwhm_km_s, st.airmass, st.order_snr], axis=-1).astype(np.float32)
 
-        tpl_init = compute_template(f_all[splits.train], dq_all[splits.train]).unsqueeze(0).to(device)
-        v0_init, _ = _extract_star_v0_feats(extractor, f_all, s_all, dq_all, ec_all, tpl_init, device)
-        v0_np = v0_init.cpu().numpy()
+        tpl_init = compute_template_np(f_all[splits.train], dq_all[splits.train])
+        v0_np, _ = _extract_star_v0_feats(extractor, f_all, s_all, dq_all, ec_all, tpl_init, backend=backend, device=device)
         fiber_target = np.zeros_like(bjd, dtype=np.float64)
         pre, post = bjd < 2457170.0, bjd >= 2457170.0
         tr_mask = np.isin(np.arange(bjd.size), splits.train)
@@ -295,19 +335,18 @@ def main() -> None:
         if good_tr.size < 4:
             good_tr = splits.train
 
-        tpl_star = compute_template(f_all[good_tr], dq_all[good_tr]).unsqueeze(0).to(device)
+        tpl_star = compute_template_np(f_all[good_tr], dq_all[good_tr])
         cahk_rel = compute_relative_cahk(
             cahk_raw, bjd.size, ref_idx=good_tr, cahk_snr=(cahk_snr if args.gate_cahk_during_train else None)
         )
-        _, _, _, _, med6 = _extract_7d(extractor, f_all[good_tr], s_all[good_tr], dq_all[good_tr], ec_all[good_tr], cahk_rel[good_tr], tpl_star, device)
-        v0_all, f7_all, z_all, snr_all, _ = _extract_7d(extractor, f_all, s_all, dq_all, ec_all, cahk_rel, tpl_star, device, med6=med6)
-        v0_all_np = v0_all.cpu().numpy()
+        _, _, _, _, med6 = _extract_7d(extractor, f_all[good_tr], s_all[good_tr], dq_all[good_tr], ec_all[good_tr], cahk_rel[good_tr], tpl_star, backend=backend, device=device)
+        v0_all, f7_all, z_all, snr_all, _ = _extract_7d(extractor, f_all, s_all, dq_all, ec_all, cahk_rel, tpl_star, backend=backend, device=device, med6=med6)
         tr_gm = np.isin(np.arange(bjd.size), good_tr)
         if np.any(pre & tr_gm) and np.any(post & tr_gm):
-            fiber_target[pre] = float(np.median(v0_all_np[pre & tr_gm]))
-            fiber_target[post] = float(np.median(v0_all_np[post & tr_gm]))
+            fiber_target[pre] = float(np.median(v0_all[pre & tr_gm]))
+            fiber_target[post] = float(np.median(v0_all[post & tr_gm]))
         else:
-            fiber_target[:] = float(np.median(v0_all_np[good_tr]))
+            fiber_target[:] = float(np.median(v0_all[good_tr]))
 
         for bucket, idx in ((tr_harps, good_tr), (va_harps, splits.val), (te_harps, splits.test)):
             bucket.append(
@@ -318,7 +357,7 @@ def main() -> None:
                     "f7": f7_all[idx],
                     "z": z_all[idx],
                     "snr": snr_all[idx],
-                    "rv_target": torch.from_numpy(fiber_target[idx]).to(device),
+                    "rv_target": fiber_target[idx],
                     "bjd": bjd[idx],
                     "flux_np": f_all[idx],
                     "sig_np": s_all[idx],
@@ -343,69 +382,115 @@ def main() -> None:
     bjd_sun = np.asarray(st_sun.bjd, dtype=np.float64)
     ec_sun = np.stack([st_sun.berv_km_s, st_sun.lsf_fwhm_km_s, st_sun.airmass, st_sun.order_snr], axis=-1).astype(np.float32)
     sp_sun = make_time_disjoint_splits(bjd_sun, train_frac=0.65, val_frac=0.15, min_split_gap_days=30.0)
-    tpl_sun = compute_template(f_sun[sp_sun.train], dq_sun[sp_sun.train]).unsqueeze(0).to(device)
+    tpl_sun = compute_template_np(f_sun[sp_sun.train], dq_sun[sp_sun.train])
     cahk_sun_rel = compute_relative_cahk(dace_smw, bjd_sun.size, ref_idx=sp_sun.train)
-    _, _, _, _, med6_sun = _extract_7d(extractor, f_sun[sp_sun.train], s_sun[sp_sun.train], dq_sun[sp_sun.train], ec_sun[sp_sun.train], cahk_sun_rel[sp_sun.train], tpl_sun, device)
-    v0_sun, f7_sun, z_sun, snr_sun, _ = _extract_7d(extractor, f_sun, s_sun, dq_sun, ec_sun, cahk_sun_rel, tpl_sun, device, med6=med6_sun)
-    tgt_sun = torch.full_like(v0_sun, float(torch.median(v0_sun[sp_sun.train]).item()))
+    _, _, _, _, med6_sun = _extract_7d(extractor, f_sun[sp_sun.train], s_sun[sp_sun.train], dq_sun[sp_sun.train], ec_sun[sp_sun.train], cahk_sun_rel[sp_sun.train], tpl_sun, backend=backend, device=device)
+    v0_sun, f7_sun, z_sun, snr_sun, _ = _extract_7d(extractor, f_sun, s_sun, dq_sun, ec_sun, cahk_sun_rel, tpl_sun, backend=backend, device=device, med6=med6_sun)
+    tgt_sun = np.full_like(v0_sun, float(np.median(v0_sun[sp_sun.train])))
 
-    h_v0 = torch.cat([d["v0"] for d in tr_harps], dim=0)
-    h_f7 = torch.cat([d["f7"] for d in tr_harps], dim=0)
-    h_z = torch.cat([d["z"] for d in tr_harps], dim=0)
-    h_snr = torch.cat([d["snr"] for d in tr_harps], dim=0)
-    h_tgt = torch.cat([d["rv_target"] for d in tr_harps], dim=0)
+    h_v0 = np.concatenate([d["v0"] for d in tr_harps], axis=0)
+    h_f7 = np.concatenate([d["f7"] for d in tr_harps], axis=0)
+    h_z = np.concatenate([d["z"] for d in tr_harps], axis=0)
+    h_snr = np.concatenate([d["snr"] for d in tr_harps], axis=0)
+    h_tgt = np.concatenate([d["rv_target"] for d in tr_harps], axis=0)
 
     s_v0, s_f7, s_z, s_snr, s_tgt = v0_sun[sp_sun.train], f7_sun[sp_sun.train], z_sun[sp_sun.train], snr_sun[sp_sun.train], tgt_sun[sp_sun.train]
-    f_scale = torch.clamp(torch.cat([h_f7, s_f7], dim=0).std(dim=0, keepdim=True), min=1e-3)
+    f_scale_np = np.maximum(np.std(np.concatenate([h_f7, s_f7], axis=0), axis=0, keepdims=True), 1e-3).astype(np.float32)
 
-    moe = BoundedMoELinearRV(n_features=7, n_experts=3).to(device)
-    n_params = sum(p.numel() for p in moe.parameters() if p.requires_grad)
-    best_obj, best_state, best_cfg = float("inf"), None, None
-
-    for alpha in (0.005, 0.02, 0.08, 0.25):
-        for lam_diff in (0.05, 0.25, 1.0):
-            with torch.no_grad():
-                moe.expert_weights.zero_()
-                moe.bias.zero_()
-                moe.snr_slope_raw.fill_(1.0)
-                moe.snr_shift.fill_(0.0)
-            opt = torch.optim.LBFGS(moe.parameters(), lr=0.5, max_iter=120, line_search_fn="strong_wolfe")
-
-            def closure() -> torch.Tensor:
-                opt.zero_grad(set_to_none=True)
-                dv_h = moe(h_f7 / f_scale, h_z, h_snr)
-                dv_s = moe(s_f7 / f_scale, s_z, s_snr)
-                loss_h = F.huber_loss(h_v0 - dv_h, h_tgt, delta=3.0)
-                loss_s = F.huber_loss(s_v0 - dv_s, s_tgt, delta=2.0)
-                w_mean = moe.expert_weights.mean(dim=0, keepdim=True)
-                loss = 0.5 * loss_h + 0.5 * loss_s + float(alpha) * w_mean.square().sum() + float(lam_diff) * (moe.expert_weights - w_mean).square().sum() + 0.02 * (moe.snr_slope_raw.square() + moe.snr_shift.square())
-                loss.backward()
-                return loss
-
-            opt.step(closure)
-            with torch.no_grad():
+    best_obj, best_cfg = float("inf"), None
+    if backend == "numpy":
+        moe_np = BoundedMoELinearRVNP(n_features=7, n_experts=3)
+        n_params = moe_np.n_params
+        best_theta: np.ndarray | None = None
+        for alpha in (0.005, 0.02, 0.08, 0.25):
+            for lam_diff in (0.05, 0.25, 1.0):
+                moe_np.fit_joint_lbfgs(
+                    h_v0, h_f7 / f_scale_np, h_z, h_snr, h_tgt,
+                    s_v0, s_f7 / f_scale_np, s_z, s_snr, s_tgt,
+                    alpha=alpha, lam_diff=lam_diff,
+                )
                 h_rmss = [
-                    _clipped_rms(vb["bjd"], (vb["v0"] - moe(vb["f7"] / f_scale, vb["z"], vb["snr"])).cpu().numpy())
+                    _clipped_rms(vb["bjd"], vb["v0"] - moe_np(vb["f7"] / f_scale_np, vb["z"], vb["snr"]))
                     for vb in va_harps
                     if vb["bjd"].size >= 4
                 ]
                 h_val = float(np.median(h_rmss))
-                s_val = _robust_rms((v0_sun[sp_sun.val] - moe(f7_sun[sp_sun.val] / f_scale, z_sun[sp_sun.val], snr_sun[sp_sun.val])).cpu().numpy())
+                s_val = _robust_rms(v0_sun[sp_sun.val] - moe_np(f7_sun[sp_sun.val] / f_scale_np, z_sun[sp_sun.val], snr_sun[sp_sun.val]))
                 pen = max(0.0, (h_val - 1.925) * 10.0)
                 obj = (h_val / 1.917) + (s_val / 2.492) + pen
                 if obj < best_obj:
                     best_obj = obj
                     best_cfg = {"alpha": alpha, "lam_diff": lam_diff, "h_val": h_val, "s_val": s_val}
-                    best_state = {k: v.detach().cpu().clone() for k, v in moe.state_dict().items()}
+                    best_theta = moe_np.pack_params().copy()
+        assert best_theta is not None and best_cfg is not None
+        moe_np.unpack_params(best_theta)
+        rv_sun_95 = v0_sun - moe_np(f7_sun / f_scale_np, z_sun, snr_sun)
+    else:
+        import torch
+        from torch.nn import functional as F
+        from prism_rv.model import BoundedMoELinearRV
 
-    assert best_state is not None and best_cfg is not None
-    moe.load_state_dict(best_state)
-    moe.eval()
-    print(f"\nTrained PRISM-RV v9.5 (+Ca II H&K, {n_params} params): {best_cfg} in {time.perf_counter()-t0:.1f}s", flush=True)
+        h_v0_t, h_f7_t, h_z_t, h_snr_t, h_tgt_t = (
+            torch.from_numpy(h_v0).to(device), torch.from_numpy(h_f7).to(device),
+            torch.from_numpy(h_z).to(device), torch.from_numpy(h_snr).to(device),
+            torch.from_numpy(h_tgt).to(device),
+        )
+        s_v0_t, s_f7_t, s_z_t, s_snr_t, s_tgt_t = (
+            torch.from_numpy(s_v0).to(device), torch.from_numpy(s_f7).to(device),
+            torch.from_numpy(s_z).to(device), torch.from_numpy(s_snr).to(device),
+            torch.from_numpy(s_tgt).to(device),
+        )
+        f_scale_t = torch.from_numpy(f_scale_np).to(device)
+        moe_pt = BoundedMoELinearRV(n_features=7, n_experts=3).to(device)
+        n_params = sum(p.numel() for p in moe_pt.parameters() if p.requires_grad)
+        best_state = None
+        for alpha in (0.005, 0.02, 0.08, 0.25):
+            for lam_diff in (0.05, 0.25, 1.0):
+                with torch.no_grad():
+                    moe_pt.expert_weights.zero_()
+                    moe_pt.bias.zero_()
+                    moe_pt.snr_slope_raw.fill_(1.0)
+                    moe_pt.snr_shift.fill_(0.0)
+                opt = torch.optim.LBFGS(moe_pt.parameters(), lr=0.5, max_iter=120, line_search_fn="strong_wolfe")
 
-    # Benchmark 1: 10-year Solar Cycle 25
-    with torch.no_grad():
-        rv_sun_95 = (v0_sun - moe(f7_sun / f_scale, z_sun, snr_sun)).cpu().numpy()
+                def closure() -> torch.Tensor:
+                    opt.zero_grad(set_to_none=True)
+                    dv_h = moe_pt(h_f7_t / f_scale_t, h_z_t, h_snr_t)
+                    dv_s = moe_pt(s_f7_t / f_scale_t, s_z_t, s_snr_t)
+                    loss_h = F.huber_loss(h_v0_t - dv_h, h_tgt_t, delta=3.0)
+                    loss_s = F.huber_loss(s_v0_t - dv_s, s_tgt_t, delta=2.0)
+                    w_mean = moe_pt.expert_weights.mean(dim=0, keepdim=True)
+                    loss = 0.5 * loss_h + 0.5 * loss_s + float(alpha) * w_mean.square().sum() + float(lam_diff) * (moe_pt.expert_weights - w_mean).square().sum() + 0.02 * (moe_pt.snr_slope_raw.square() + moe_pt.snr_shift.square())
+                    loss.backward()
+                    return loss
+
+                opt.step(closure)
+                with torch.no_grad():
+                    h_rmss = [
+                        _clipped_rms(
+                            vb["bjd"],
+                            vb["v0"] - moe_pt(torch.from_numpy(vb["f7"]).to(device) / f_scale_t, torch.from_numpy(vb["z"]).to(device), torch.from_numpy(vb["snr"]).to(device)).cpu().numpy(),
+                        )
+                        for vb in va_harps
+                        if vb["bjd"].size >= 4
+                    ]
+                    h_val = float(np.median(h_rmss))
+                    s_val = _robust_rms(
+                        v0_sun[sp_sun.val] - moe_pt(torch.from_numpy(f7_sun[sp_sun.val]).to(device) / f_scale_t, torch.from_numpy(z_sun[sp_sun.val]).to(device), torch.from_numpy(snr_sun[sp_sun.val]).to(device)).cpu().numpy()
+                    )
+                    pen = max(0.0, (h_val - 1.925) * 10.0)
+                    obj = (h_val / 1.917) + (s_val / 2.492) + pen
+                    if obj < best_obj:
+                        best_obj = obj
+                        best_cfg = {"alpha": alpha, "lam_diff": lam_diff, "h_val": h_val, "s_val": s_val}
+                        best_state = {k: v.detach().cpu().clone() for k, v in moe_pt.state_dict().items()}
+        assert best_state is not None and best_cfg is not None
+        moe_pt.load_state_dict(best_state)
+        moe_pt.eval()
+        with torch.no_grad():
+            rv_sun_95 = v0_sun - moe_pt(torch.from_numpy(f7_sun).to(device) / f_scale_t, torch.from_numpy(z_sun).to(device), torch.from_numpy(snr_sun).to(device)).cpu().numpy()
+
+    print(f"\nTrained PRISM-RV v9.5 (+Ca II H&K, {n_params} params, core={backend}): {best_cfg} in {time.perf_counter()-t0:.1f}s", flush=True)
     print(f"Benchmark 1 (Sun): val={_robust_rms(rv_sun_95[sp_sun.val]):.3f} | TEST={_robust_rms(rv_sun_95[sp_sun.test]):.3f} m/s", flush=True)
 
     # Benchmark 2: Quiet HARPS Standards (evaluated with blue-order Ca II H&K SNR gate + fiber centering)
@@ -415,10 +500,19 @@ def main() -> None:
             continue
         tm = TemplateMatchingBaseline(tb["grid"]).fit(trb["flux_np"], trb["dq_np"])
         rv_s, _ = tm.predict(tb["flux_np"], tb["sig_np"], tb["dq_np"])
-        rv_95 = moe.predict_star(
-            extractor, f_scale, tb["flux_np"], tb["sig_np"], tb["dq_np"], tb["ec_np"],
-            tb["tpl"], device, cahk_s_index=tb["cahk_raw"], cahk_snr=tb["cahk_snr"], bjd=tb["bjd"],
-        )
+        if backend == "numpy":
+            assert isinstance(extractor, PhysicsInvariantExtractorNP)
+            rv_95 = moe_np.predict_star(
+                extractor, f_scale_np, tb["flux_np"], tb["sig_np"], tb["dq_np"], tb["ec_np"],
+                tb["tpl"], cahk_s_index=tb["cahk_raw"], cahk_snr=tb["cahk_snr"], bjd=tb["bjd"], n_workers=-1,
+            )
+        else:
+            import torch
+
+            rv_95 = moe_pt.predict_star(
+                extractor, f_scale_t, tb["flux_np"], tb["sig_np"], tb["dq_np"], tb["ec_np"],
+                torch.from_numpy(tb["tpl"]).unsqueeze(0).to(device), device, cahk_s_index=tb["cahk_raw"], cahk_snr=tb["cahk_snr"], bjd=tb["bjd"],
+            )
         rms_s, rms_95 = _clipped_rms(tb["bjd"], rv_s), _clipped_rms(tb["bjd"], rv_95)
         wins_q += int(rms_95 < rms_s)
         quiet_comp.append({"star_id": tb["star_id"], "serval_rms": rms_s, "v95_rms": rms_95})
@@ -441,11 +535,20 @@ def main() -> None:
 
         tm = TemplateMatchingBaseline(st.grid).fit(f, dq)
         rv_s, _ = tm.predict(f, s, dq)
-        tpl_h = compute_template(f, dq).unsqueeze(0).to(device)
-        rv_95 = moe.predict_star(
-            extractor, f_scale, f, s, dq, ec, tpl_h, device,
-            cahk_s_index=cahk_raw, cahk_snr=cahk_snr, bjd=bjd,
-        )
+        tpl_h = compute_template_np(f, dq)
+        if backend == "numpy":
+            assert isinstance(extractor, PhysicsInvariantExtractorNP)
+            rv_95 = moe_np.predict_star(
+                extractor, f_scale_np, f, s, dq, ec, tpl_h,
+                cahk_s_index=cahk_raw, cahk_snr=cahk_snr, bjd=bjd, n_workers=-1,
+            )
+        else:
+            import torch
+
+            rv_95 = moe_pt.predict_star(
+                extractor, f_scale_t, f, s, dq, ec, torch.from_numpy(tpl_h).unsqueeze(0).to(device), device,
+                cahk_s_index=cahk_raw, cahk_snr=cahk_snr, bjd=bjd,
+            )
         es = _iterative_planet_search(bjd, rv_s)
         e95 = _iterative_planet_search(bjd, rv_95)
         wins_h += int(e95["resid_rms_m_s"] < es["resid_rms_m_s"])
@@ -455,10 +558,20 @@ def main() -> None:
 
     out_dir = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
-    torch.save({"moe": best_state, "f_scale": f_scale.cpu(), "clean_idx": list(V9_MOE_CLEAN_IDX), "uses_cahk": True}, out_dir / "prism_rv_v95_cahk.pt")
+    if backend == "numpy":
+        payload = moe_np.to_dict(f_scale=f_scale_np, clean_idx=V9_MOE_CLEAN_IDX)
+        payload["uses_cahk"] = True
+        (out_dir / "prism_rv_v95_cahk.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    else:
+        import torch
+
+        pt_out = out_dir / "prism_rv_v95_cahk.pt"
+        torch.save({"moe": best_state, "f_scale": f_scale_t.cpu(), "clean_idx": list(V9_MOE_CLEAN_IDX), "uses_cahk": True}, pt_out)
+        export_checkpoint_to_json(pt_out, out_dir / "prism_rv_v95_cahk.json")
     (out_dir / "v95_summary.json").write_text(
         json.dumps(
             {
+                "backend": backend,
                 "trainable_params": n_params,
                 "best_cfg": best_cfg,
                 "solar": {"val": _robust_rms(rv_sun_95[sp_sun.val]), "test": _robust_rms(rv_sun_95[sp_sun.test])},
@@ -469,7 +582,7 @@ def main() -> None:
         ),
         encoding="utf-8",
     )
-    print(f"\nSaved PRISM-RV v9.5 (+Ca II H&K) -> {out_dir}", flush=True)
+    print(f"\nSaved PRISM-RV v9.5 (+Ca II H&K, core={backend}) -> {out_dir}", flush=True)
 
 
 if __name__ == "__main__":

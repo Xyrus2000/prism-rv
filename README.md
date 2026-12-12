@@ -49,32 +49,26 @@ pip install -e ".[dev]"
 pytest
 ```
 
-### 3. Zero-Shot Inference with Pretrained Checkpoints
-Pretrained weights are bundled in `checkpoints/`:
-- `checkpoints/prism_rv_v95_cahk.pt` — **24-parameter `PRISM-RV v9.5 (+Ca II H&K)`** (default optical FGK model: `HARPS`, `HARPS-N`, `ESPRESSO`, `CORALIE`, `SOPHIE`, `ELODIE`, `EXPRES`, `NEID`)
-- `checkpoints/prism_rv_v9_moe.pt` — **21-parameter `PRISM-RV v9-moe`** (automatic optical-only fallback when `Ca II H&K` coverage is absent)
-- `checkpoints/prism_rv_visnir_v1.pt` — **27-parameter `PRISM-RV-VISNIR (+Hα & Ca II IRT)`** (red-optical / NIR cool-star M-dwarf model for `CARMENES VIS/NIR`)
+### 3. Zero-Shot Inference with Pretrained Checkpoints (Selectable `numpy` or `torch` Core)
+Pretrained weights are bundled in `checkpoints/` in both portable **`.json`** (zero PyTorch required) and **`.pt`** formats:
+- `checkpoints/prism_rv_v95_cahk.{json,pt}` — **24-parameter `PRISM-RV v9.5 (+Ca II H&K)`** (default optical FGK model: `HARPS`, `HARPS-N`, `ESPRESSO`, `CORALIE`, `SOPHIE`, `ELODIE`, `EXPRES`, `NEID`)
+- `checkpoints/prism_rv_v9_moe.{json,pt}` — **21-parameter `PRISM-RV v9-moe`** (automatic optical-only fallback when `Ca II H&K` coverage is absent)
+- `checkpoints/prism_rv_visnir_v1.{json,pt}` — **27-parameter `PRISM-RV-VISNIR (+Hα & Ca II IRT)`** (red-optical / NIR cool-star M-dwarf model for `CARMENES VIS/NIR`)
 
 ```python
-import torch
-from prism_rv import (
-    HARPS,
-    LogLambdaGridSpec,
-    PRISMRVModel,
-    PhysicsInvariantRVModel,
-    V9_MOE_CLEAN_IDX,
-)
+from prism_rv import HARPS, LogLambdaGridSpec, load_prism_rv_checkpoint
 
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 grid = LogLambdaGridSpec.from_instrument(HARPS, wave_min_angstrom=4200.0, wave_max_angstrom=6200.0, num_pixels=8192)
 
-state = torch.load("checkpoints/prism_rv_v95_cahk.pt", map_location="cpu", weights_only=True)
-model = PRISMRVModel(n_features=int(state["f_scale"].shape[-1]), n_experts=3).to(device).eval()
-model.load_state_dict(state["moe"], strict=True)
+# Selectable core: backend="numpy" (default, zero PyTorch, ~2.4x faster startup, ~3.1x faster L-BFGS-B training)
+# or backend="torch" (CUDA GPU support & autograd). Can also be set via PRISM_RV_BACKEND=numpy|torch.
+engine = load_prism_rv_checkpoint("checkpoints/prism_rv_v95_cahk.json", backend="numpy")
 
 # flux, sig, dq: [N_epochs, 15, 8192], ec: [N_epochs, 4] (berv, lsf, airmass, snr), cahk: [N_epochs] or None
-# rv_m_s = model.predict_star(extractor, state["f_scale"], flux, sig, dq, ec, tpl, device, cahk_s_index=cahk)
+# rv_m_s = engine.predict_star(grid, flux, sig, dq, ec, tpl, cahk_s_index=cahk, bjd=bjd)
 ```
+
+See **[docs/BACKENDS.md](docs/BACKENDS.md)** for a full pros/cons comparison and CPU/training benchmarks of the `numpy` vs `torch` cores.
 
 ### 4. Blind Exoplanet Hunt & Stage 2 GP Candidate Vetting
 *(Note: `data/` is gitignored and starts empty; `hunt_exoplanets.py` automatically downloads and stages public ESO Phase 3 / CARMENES DR1 spectra into `data/` on first run, while `scripts/stage_harpsn_solar.py` and `scripts/download_eso_harps_cohort.py` stage the Solar and HARPS cohort datasets for `run_benchmarks.py`.)*

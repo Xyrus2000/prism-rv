@@ -32,9 +32,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import requests
-import torch
 
 from prism_rv.astro_methods import compute_ccf_and_indicators
+from prism_rv.backend import PRISMRVEngine, load_prism_rv_checkpoint, resolve_backend
 from prism_rv.baselines import TemplateMatchingBaseline
 from prism_rv.contracts import HARPS, LogLambdaGridSpec
 from prism_rv.data.carmenes import (
@@ -56,8 +56,6 @@ from prism_rv.data.gaia_dr4 import query_gaia_dr4_source, vet_gaia_dr4_astrometr
 from prism_rv.data.streaming import RVMemmapStore
 from prism_rv.orbits import estimate_planet_mass_sini, fit_circular_semi_amplitude
 from prism_rv.metrics import compute_gls_periodogram
-from prism_rv.model import BoundedMoELinearRV, PhysicsInvariantRVModel, V9_MOE_CLEAN_IDX
-from prism_rv.visnir_model import PRISMRVVisNIRModel
 from prism_rv.preprocess import (
     align_harps_fiber_offset as _align_harps_fiber_offset,
     compute_two_pass_template as _compute_two_pass_template,
@@ -545,6 +543,13 @@ def main() -> None:
         default=1.4,
         help="Maximum Gaia DR4 RUWE allowed during target discovery (default: 1.4).",
     )
+    parser.add_argument(
+        "--backend",
+        type=str,
+        default="auto",
+        choices=["auto", "numpy", "torch"],
+        help="PRISM-RV compute core: 'numpy' (NumPy/SciPy), 'torch' (PyTorch), or 'auto' (default: auto).",
+    )
     args = parser.parse_args()
 
     if args.discover_targets or not args.targets_json.exists():
@@ -583,50 +588,29 @@ def main() -> None:
     else:
         targets = json.loads(args.targets_json.read_text(encoding="utf-8"))
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    grid = LogLambdaGridSpec.from_instrument(HARPS, wave_min_angstrom=4200.0, wave_max_angstrom=6200.0, num_pixels=8192)
-
+    backend = resolve_backend(args.backend)
     is_carmenes = args.instrument == "CARMENES"
     ckpt_path = args.visnir_checkpoint if is_carmenes else args.checkpoint
-    if not is_carmenes and not ckpt_path.exists() and args.fallback_checkpoint.exists():
+    if not is_carmenes and not ckpt_path.exists() and not ckpt_path.with_suffix(".json").exists() and (args.fallback_checkpoint.exists() or args.fallback_checkpoint.with_suffix(".json").exists()):
         print(f"Primary checkpoint {ckpt_path} not found; using fallback {args.fallback_checkpoint}", flush=True)
         ckpt_path = args.fallback_checkpoint
-    state = torch.load(ckpt_path, map_location="cpu", weights_only=True)
-    if not (isinstance(state, dict) and "moe" in state and "f_scale" in state):
-        raise ValueError(f"Checkpoint {ckpt_path} is not a valid PRISM-RV MoE checkpoint (missing 'moe'/'f_scale').")
-    uses_cahk = bool(state.get("uses_cahk", False)) and not is_carmenes
-    fallback_moe: BoundedMoELinearRV | None = None
-    fallback_f_scale: torch.Tensor | None = None
-    fallback_clean_idx: tuple[int, ...] = V9_MOE_CLEAN_IDX
 
     n_orders_ckpt = 15
-    clean_idx = tuple(int(i) for i in state.get("clean_idx", V9_MOE_CLEAN_IDX))
-    f_scale = state["f_scale"].to(device)
-    n_feat_ckpt = int(f_scale.shape[-1])
+    primary_engine = load_prism_rv_checkpoint(ckpt_path, backend=backend)
+    uses_cahk = (not is_carmenes) and (int(np.asarray(primary_engine.f_scale).shape[-1]) > len(primary_engine.clean_idx))
+    fallback_engine: PRISMRVEngine | None = None
+    if uses_cahk and (args.fallback_checkpoint.exists() or args.fallback_checkpoint.with_suffix(".json").exists()):
+        if args.fallback_checkpoint.resolve() != ckpt_path.resolve():
+            fb_eng = load_prism_rv_checkpoint(args.fallback_checkpoint, backend=backend)
+            if int(np.asarray(fb_eng.f_scale).shape[-1]) == len(fb_eng.clean_idx):
+                fallback_engine = fb_eng
+
     if is_carmenes:
-        moe_model: BoundedMoELinearRV | PRISMRVVisNIRModel = PRISMRVVisNIRModel(n_features=n_feat_ckpt, n_experts=3).to(device)
+        tag = "VISNIR (27p, H-alpha+Ca II IRT)"
     else:
-        moe_model = BoundedMoELinearRV(n_features=n_feat_ckpt, n_experts=3).to(device)
-    moe_model.load_state_dict(state["moe"], strict=True)
-    moe_model.eval()
-    dummy_tpl = torch.ones(n_orders_ckpt, int(grid.num_pixels), dtype=torch.float32)
-    extractor = PhysicsInvariantRVModel(
-        grid, dummy_tpl, num_orders=n_orders_ckpt, hidden_dim=0, use_teff_conditioning=False, snr_gate_ref=0.0
-    ).to(device).eval()
-    if uses_cahk and args.fallback_checkpoint.exists() and args.fallback_checkpoint.resolve() != ckpt_path.resolve():
-        fb_state = torch.load(args.fallback_checkpoint, map_location="cpu", weights_only=True)
-        if isinstance(fb_state, dict) and "moe" in fb_state and "f_scale" in fb_state and not fb_state.get("uses_cahk", False):
-            fallback_clean_idx = tuple(int(i) for i in fb_state.get("clean_idx", V9_MOE_CLEAN_IDX))
-            fallback_f_scale = fb_state["f_scale"].to(device)
-            fallback_moe = BoundedMoELinearRV(n_features=int(fallback_f_scale.shape[-1]), n_experts=3).to(device)
-            fallback_moe.load_state_dict(fb_state["moe"], strict=True)
-            fallback_moe.eval()
-    if is_carmenes:
-        tag = f"VISNIR ({sum(p.numel() for p in moe_model.parameters())}p, H-alpha+Ca II IRT)"
-    else:
-        tag = "v9.5 (+Ca II H&K, 24p)" if uses_cahk else f"v9-moe ({sum(p.numel() for p in moe_model.parameters())}p)"
-    fb_msg = f" [fallback: {args.fallback_checkpoint.name}]" if fallback_moe is not None else ""
-    print(f"Loaded PRISM-RV {tag} from {ckpt_path}{fb_msg}", flush=True)
+        tag = "v9.5 (+Ca II H&K, 24p)" if uses_cahk else "v9-moe (21p)"
+    fb_msg = f" [fallback: {args.fallback_checkpoint.name}]" if fallback_engine is not None else ""
+    print(f"Loaded PRISM-RV {tag} from {ckpt_path}{fb_msg} [core={backend}]", flush=True)
 
     results: list[dict[str, Any]] = []
     plot_items: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
@@ -719,25 +703,22 @@ def main() -> None:
         #    before averaging so large planetary/binary RV swings don't smear out the line cores).
         tpl_target = _compute_two_pass_template(
             flux, sig, dq, st.grid, epoch_mask=clean_ep, v0_init=rv_tm
-        ).unsqueeze(0).to(device)
+        )
+        tpl_np = tpl_target.detach().cpu().numpy() if hasattr(tpl_target, "detach") else np.asarray(tpl_target, dtype=np.float32)
         if is_carmenes:
             # Red-optical / M-dwarf path: uses linear blaze (poly_degree=1 avoids overfitting
             # broad TiO molecular bands), 8 clipped Gauss-Newton iters (rejects shifting tellurics),
             # and H-alpha + Ca II IRT chromospheric activity indices instead of blue Ca II H&K.
             ha_arr = np.asarray(np.load(star_dir / "halpha_index.npy"), dtype=np.float64) if (star_dir / "halpha_index.npy").exists() else None
             irt_arr = np.asarray(np.load(star_dir / "caii_irt_index.npy"), dtype=np.float64) if (star_dir / "caii_irt_index.npy").exists() else None
-            ext_vn = PhysicsInvariantRVModel(
-                st.grid, tpl_target[0].cpu(), num_orders=flux.shape[1], poly_degree=1, hidden_dim=0,
-                adaptive_depth_bins=True, gn_iters=8,
-            ).to(device).eval()
             base_off = flux.shape[1] - 15
-            c_idx_star = tuple(i if i < 9 else i + base_off for i in clean_idx)
-            assert isinstance(moe_model, PRISMRVVisNIRModel)
-            rv_ncm = moe_model.predict_star(
-                ext_vn, f_scale, flux, sig, dq, ec, tpl_target, device,
+            c_idx_star = tuple(i if i < 9 else i + base_off for i in primary_engine.clean_idx)
+            rv_ncm = primary_engine.predict_star(
+                st.grid, flux, sig, dq, ec, tpl_np,
+                poly_degree=1, gn_iters=8, adaptive_depth_bins=True,
                 clean_idx=c_idx_star, halpha_index=ha_arr, caii_irt_index=irt_arr, rv_drift_m_s=drift_arr,
             )
-            engine_used = "VISNIR (H-alpha + Ca II IRT)"
+            engine_used = f"VISNIR (H-alpha + Ca II IRT, {backend})"
         else:
             cahk_arr: np.ndarray | None = None
             cahk_snr_arr: np.ndarray | None = None
@@ -754,29 +735,23 @@ def main() -> None:
                 if loaded_snr.size == flux.shape[0] and int(np.sum(np.isfinite(loaded_snr) & (loaded_snr > 0.0))) >= 3:
                     cahk_snr_arr = loaded_snr
 
-            if uses_cahk and not has_valid_cahk and fallback_moe is not None and fallback_f_scale is not None:
-                active_moe, active_scale, active_cidx = fallback_moe, fallback_f_scale, fallback_clean_idx
-                engine_used = "v9-moe (fallback: no Ca II H&K)"
+            if uses_cahk and not has_valid_cahk and fallback_engine is not None:
+                active_engine = fallback_engine
+                engine_used = f"v9-moe (fallback: no Ca II H&K, {backend})"
             else:
-                active_moe, active_scale, active_cidx = moe_model, f_scale, clean_idx
-                engine_used = "v9.5 (+Ca II H&K)" if (uses_cahk and has_valid_cahk) else ("v9.5 (no Ca II H&K)" if uses_cahk else "v9-moe")
+                active_engine = primary_engine
+                engine_used = (
+                    f"v9.5 (+Ca II H&K, {backend})"
+                    if (uses_cahk and has_valid_cahk)
+                    else (f"v9.5 (no Ca II H&K, {backend})" if uses_cahk else f"v9-moe ({backend})")
+                )
 
-            assert isinstance(active_moe, BoundedMoELinearRV)
-            if flux.shape[1] != extractor.num_orders:
-                ext_star = PhysicsInvariantRVModel(
-                    st.grid, tpl_target[0].cpu(), num_orders=flux.shape[1], hidden_dim=0, use_teff_conditioning=False, snr_gate_ref=0.0
-                ).to(device).eval()
-                base_off = flux.shape[1] - 15
-                c_idx_star = tuple(i if i < 9 else i + base_off for i in active_cidx)
-                rv_ncm = active_moe.predict_star(
-                    ext_star, active_scale, flux, sig, dq, ec, tpl_target, device,
-                    clean_idx=c_idx_star, cahk_s_index=cahk_arr, cahk_snr=cahk_snr_arr, bjd=bjd,
-                )
-            else:
-                rv_ncm = active_moe.predict_star(
-                    extractor, active_scale, flux, sig, dq, ec, tpl_target, device,
-                    clean_idx=active_cidx, cahk_s_index=cahk_arr, cahk_snr=cahk_snr_arr, bjd=bjd,
-                )
+            base_off = flux.shape[1] - 15
+            c_idx_star = tuple(i if i < 9 else i + base_off for i in active_engine.clean_idx) if base_off != 0 else active_engine.clean_idx
+            rv_ncm = active_engine.predict_star(
+                st.grid, flux, sig, dq, ec, tpl_np,
+                clean_idx=c_idx_star, cahk_s_index=cahk_arr, cahk_snr=cahk_snr_arr, bjd=bjd,
+            )
         res_ncm = _vet_candidate(
             bjd, rv_ncm, flux[:, mid_o, :], dq[:, mid_o, :], st.grid,
             stellar_mass_msun=float(t.get("stellar_mass_msun", 1.0)), min_k_m_s=min_k_inst,

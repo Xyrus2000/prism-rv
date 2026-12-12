@@ -23,13 +23,12 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-import torch
 
 from prism_rv.astro_methods import compute_ccf_and_indicators
+from prism_rv.backend import PRISMRVEngine, load_prism_rv_checkpoint, resolve_backend
 from prism_rv.baselines import TemplateMatchingBaseline
 from prism_rv.data.streaming import RVMemmapStore
 from prism_rv.metrics import compute_gls_periodogram, compute_window_function
-from prism_rv.model import BoundedMoELinearRV, PhysicsInvariantRVModel, V9_MOE_CLEAN_IDX
 from prism_rv.orbits import estimate_planet_mass_sini
 from prism_rv.preprocess import (
     align_harps_fiber_offset,
@@ -45,23 +44,19 @@ from prism_rv.vetting import (
 )
 
 
-def _load_prism_engine(ckpt_path: Path, fallback_path: Path, device: torch.device) -> tuple[Any, ...]:
-    path = ckpt_path if ckpt_path.exists() else fallback_path
-    state = torch.load(path, map_location="cpu", weights_only=True)
-    uses_cahk = bool(state.get("uses_cahk", False))
-    clean_idx = tuple(int(i) for i in state.get("clean_idx", V9_MOE_CLEAN_IDX))
-    f_scale = state["f_scale"].to(device)
-    moe = BoundedMoELinearRV(n_features=int(f_scale.shape[-1]), n_experts=3).to(device).eval()
-    moe.load_state_dict(state["moe"], strict=True)
+def _load_prism_engine(
+    ckpt_path: Path, fallback_path: Path, backend: str = "auto"
+) -> tuple[PRISMRVEngine, bool, PRISMRVEngine | None]:
+    resolved = resolve_backend(backend)
+    path = ckpt_path if (ckpt_path.exists() or ckpt_path.with_suffix(".json").exists()) else fallback_path
+    eng = load_prism_rv_checkpoint(path, backend=resolved)
+    uses_cahk = int(np.asarray(eng.f_scale).shape[-1]) > len(eng.clean_idx)
 
-    fb_moe, fb_scale, fb_cidx = None, None, V9_MOE_CLEAN_IDX
-    if uses_cahk and fallback_path.exists() and fallback_path.resolve() != path.resolve():
-        fb_state = torch.load(fallback_path, map_location="cpu", weights_only=True)
-        fb_cidx = tuple(int(i) for i in fb_state.get("clean_idx", V9_MOE_CLEAN_IDX))
-        fb_scale = fb_state["f_scale"].to(device)
-        fb_moe = BoundedMoELinearRV(n_features=int(fb_scale.shape[-1]), n_experts=3).to(device).eval()
-        fb_moe.load_state_dict(fb_state["moe"], strict=True)
-    return moe, f_scale, clean_idx, uses_cahk, fb_moe, fb_scale, fb_cidx
+    fb_eng: PRISMRVEngine | None = None
+    if uses_cahk and (fallback_path.exists() or fallback_path.with_suffix(".json").exists()):
+        if fallback_path.resolve() != path.resolve():
+            fb_eng = load_prism_rv_checkpoint(fallback_path, backend=resolved)
+    return eng, uses_cahk, fb_eng
 
 
 def main() -> None:
@@ -73,10 +68,17 @@ def main() -> None:
     parser.add_argument("--n-bootstrap", type=int, default=1000, help="Permutation bootstrap trials for GLS FAP.")
     parser.add_argument("--checkpoint", type=Path, default=Path("checkpoints/prism_rv_v95_cahk.pt"))
     parser.add_argument("--fallback-checkpoint", type=Path, default=Path("checkpoints/prism_rv_v9_moe.pt"))
+    parser.add_argument(
+        "--backend",
+        type=str,
+        default="auto",
+        choices=["auto", "numpy", "torch"],
+        help="PRISM-RV compute core: 'numpy' (NumPy/SciPy), 'torch' (PyTorch), or 'auto' (default: auto).",
+    )
     parser.add_argument("--out-dir", type=Path, default=Path("runs/stage2_vetting"))
     args = parser.parse_args()
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    backend = resolve_backend(args.backend)
     st = RVMemmapStore(args.star_dir)
     flux, sig, dq, _ = load_clean_orders(st)
     n_orders = min(15, flux.shape[1])
@@ -84,8 +86,8 @@ def main() -> None:
     bjd = np.asarray(st.bjd, dtype=np.float64)
     ec = np.stack([st.berv_km_s, st.lsf_fwhm_km_s, st.airmass, st.order_snr], axis=-1).astype(np.float32)
 
-    moe, f_scale, clean_idx, uses_cahk, fb_moe, fb_scale, fb_cidx = _load_prism_engine(
-        args.checkpoint, args.fallback_checkpoint, device
+    primary_eng, uses_cahk, fb_eng = _load_prism_engine(
+        args.checkpoint, args.fallback_checkpoint, backend=backend
     )
     cahk_path = args.star_dir / "cahk_s_index.npy"
     cahk_arr: np.ndarray | None = None
@@ -96,21 +98,20 @@ def main() -> None:
             cahk_arr = loaded
             has_cahk = True
 
-    if uses_cahk and not has_cahk and fb_moe is not None and fb_scale is not None:
-        active_moe, active_scale, active_cidx, engine = fb_moe, fb_scale, fb_cidx, "PRISM-RV v9-moe (fallback)"
+    if uses_cahk and not has_cahk and fb_eng is not None:
+        active_eng = fb_eng
+        engine = f"PRISM-RV v9-moe (fallback, {backend})"
     else:
-        active_moe, active_scale, active_cidx = moe, f_scale, clean_idx
-        engine = "PRISM-RV v9.5 (+Ca II H&K)" if (uses_cahk and has_cahk) else "PRISM-RV v9-moe"
+        active_eng = primary_eng
+        engine = f"PRISM-RV v9.5 (+Ca II H&K, {backend})" if (uses_cahk and has_cahk) else f"PRISM-RV v9-moe ({backend})"
 
     clean_ep = select_clean_template_epochs(flux, dq, order_snr=st.order_snr)
-    tpl = compute_two_pass_template(flux, sig, dq, st.grid, epoch_mask=clean_ep).unsqueeze(0).to(device)
-    extractor = PhysicsInvariantRVModel(
-        st.grid, tpl[0].cpu(), num_orders=n_orders, hidden_dim=0, use_teff_conditioning=False, snr_gate_ref=0.0
-    ).to(device).eval()
+    tpl = compute_two_pass_template(flux, sig, dq, st.grid, epoch_mask=clean_ep)
+    tpl_np = tpl.detach().cpu().numpy() if hasattr(tpl, "detach") else np.asarray(tpl, dtype=np.float32)
     base_off = n_orders - 15
-    c_idx_star = tuple(i if i < 9 else i + base_off for i in active_cidx)
-    rv_raw = active_moe.predict_star(
-        extractor, active_scale, flux, sig, dq, ec, tpl, device, clean_idx=c_idx_star, cahk_s_index=cahk_arr
+    c_idx_star = tuple(i if i < 9 else i + base_off for i in active_eng.clean_idx)
+    rv_raw = active_eng.predict_star(
+        st.grid, flux, sig, dq, ec, tpl_np, clean_idx=c_idx_star, cahk_s_index=cahk_arr, bjd=bjd
     )
     rv_aligned = align_harps_fiber_offset(bjd, rv_raw)
 
