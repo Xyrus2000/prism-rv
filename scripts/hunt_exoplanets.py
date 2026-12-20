@@ -52,6 +52,11 @@ from prism_rv.data.eso_harps import (
     select_well_spaced_epochs,
     stage_eso_harps_star,
 )
+from prism_rv.data.exoplanet_archives import (
+    NASA_EXOPLANET_TAP_URL,
+    check_known_exoplanets,
+    query_nasa_exoplanet_archive,
+)
 from prism_rv.data.gaia_dr4 import query_gaia_dr4_source, vet_gaia_dr4_astrometry
 from prism_rv.data.streaming import RVMemmapStore
 from prism_rv.orbits import estimate_planet_mass_sini, fit_circular_semi_amplitude
@@ -62,8 +67,8 @@ from prism_rv.preprocess import (
     load_clean_orders as _load_clean_orders,
     select_clean_template_epochs as _select_clean_template_epochs,
 )
+from prism_rv.vetting import candidate_status_tag
 
-NASA_EXOPLANET_TAP_URL = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
 SIMBAD_TAP_URLS = (
     "https://simbad.cfa.harvard.edu/simbad/sim-tap/sync",
     "https://simbad.cds.unistra.fr/simbad/sim-tap/sync",
@@ -162,22 +167,8 @@ def is_sharp_lined_gk_dwarf(sp_type: str, otype: str) -> tuple[bool, float, str]
 
 def check_nasa_exoplanet_archive(ra_deg: float, dec_deg: float, *, radius_deg: float = 0.02) -> list[str]:
     """Return confirmed planet names within ``radius_deg`` in NASA Exoplanet Archive."""
-    adql = (
-        "SELECT pl_name FROM pscomppars "
-        f"WHERE ra BETWEEN {ra_deg - radius_deg:.5f} AND {ra_deg + radius_deg:.5f} "
-        f"AND dec BETWEEN {dec_deg - radius_deg:.5f} AND {dec_deg + radius_deg:.5f}"
-    )
-    try:
-        r = requests.get(
-            NASA_EXOPLANET_TAP_URL,
-            params={"query": adql, "format": "json"},
-            timeout=25.0,
-        )
-        r.raise_for_status()
-        data = r.json()
-        return [str(row["pl_name"]) for row in data if "pl_name" in row]
-    except Exception:
-        return []
+    recs, _, _ = query_nasa_exoplanet_archive(ra_deg, dec_deg, radius_deg=radius_deg)
+    return [r.name for r in recs]
 
 
 def discover_unconfirmed_harps_targets(
@@ -219,7 +210,7 @@ def discover_unconfirmed_harps_targets(
     # Prioritize long baseline & high SNR
     rows.sort(key=lambda r: (float(r[6]) * min(float(r[5]) - float(r[4]), 3000.0) / 3000.0), reverse=True)
     print(
-        f"Found {len(rows)} ESO HARPS candidates. Cross-matching NASA Exoplanet Archive + SIMBAD spectral types...",
+        f"Found {len(rows)} ESO {inst} candidates. Cross-matching NASA + exoplanet.eu + SIMBAD spectral types...",
         flush=True,
     )
 
@@ -233,9 +224,12 @@ def discover_unconfirmed_harps_targets(
             continue
         seen_coords.append((ra_f, dec_f))
 
-        known = check_nasa_exoplanet_archive(ra_f, dec_f)
-        if known:
-            print(f"  [SKIP known host] {str(name):14s} | n={int(n_obs):3d} | known: {', '.join(known[:3])}", flush=True)
+        arch = check_known_exoplanets(ra_f, dec_f, star_name=str(name).strip())
+        if arch.is_known_host:
+            print(
+                f"  [SKIP known host] {str(name):14s} | n={int(n_obs):3d} | known (NASA/EU): {', '.join(arch.all_planet_names[:3])}",
+                flush=True,
+            )
             continue
 
         simbad = query_simbad_star_info(ra_f, dec_f)
@@ -273,6 +267,8 @@ def discover_unconfirmed_harps_targets(
             "snr_avg": float(snr_avg),
             "stellar_mass_msun": float(est_mass),
             "known_planets_nasa": [],
+            "known_planets_eu": [],
+            "known_planet_archives": arch.to_dict(),
             "gaia_dr4": gaia_src.to_dict() if gaia_src is not None else None,
             "gaia_dr4_vetting": gaia_vet,
         }
@@ -304,7 +300,7 @@ def discover_unconfirmed_carmenes_targets(
     """Query GAVO CARMENES DR1 + NASA Exoplanet Archive + Gaia DR4 for unconfirmed M dwarfs."""
     print(f"Querying GAVO TAP carmenes.objects (nspect={min_obs}..{max_obs})...", flush=True)
     objs = query_carmenes_objects(min_obs=min_obs, max_obs=max_obs, limit=200)
-    print(f"Found {len(objs)} CARMENES DR1 M dwarfs. Cross-matching NASA + Gaia DR4...", flush=True)
+    print(f"Found {len(objs)} CARMENES DR1 M dwarfs. Cross-matching NASA + exoplanet.eu + Gaia DR4...", flush=True)
 
     selected: list[dict[str, Any]] = []
     seen_coords: list[tuple[float, float]] = list(exclude_coords or [])
@@ -319,9 +315,12 @@ def discover_unconfirmed_carmenes_targets(
         rem = obj.get("remarks", "").lower()
         if any(tok in rem for tok in ("sb2", "sb1", "binary")):
             continue
-        known = check_nasa_exoplanet_archive(ra_f, dec_f)
-        if known:
-            print(f"  [SKIP known host] {obj['karmn']:14s} | n={obj['nspect']:3d} | known: {', '.join(known[:3])}", flush=True)
+        arch = check_known_exoplanets(ra_f, dec_f, star_name=obj.get("name") or obj["karmn"])
+        if arch.is_known_host:
+            print(
+                f"  [SKIP known host] {obj['karmn']:14s} | n={obj['nspect']:3d} | known (NASA/EU): {', '.join(arch.all_planet_names[:3])}",
+                flush=True,
+            )
             continue
 
         gaia_src = query_gaia_dr4_source(ra_f, dec_f)
@@ -341,6 +340,8 @@ def discover_unconfirmed_carmenes_targets(
             "n_obs_carmenes": int(obj["nspect"]),
             "stellar_mass_msun": float(obj.get("mass_msun", 0.35)),
             "known_planets_nasa": [],
+            "known_planets_eu": [],
+            "known_planet_archives": arch.to_dict(),
             "gaia_dr4": gaia_src.to_dict() if gaia_src is not None else None,
             "gaia_dr4_vetting": gaia_vet,
         }
@@ -544,6 +545,16 @@ def main() -> None:
         help="Maximum Gaia DR4 RUWE allowed during target discovery (default: 1.4).",
     )
     parser.add_argument(
+        "--allow-known-hosts",
+        action="store_true",
+        help="Include stars with known planets in NASA Exoplanet Archive or exoplanet.eu instead of skipping them.",
+    )
+    parser.add_argument(
+        "--skip-archive-check",
+        action="store_true",
+        help="Skip live NASA Exoplanet Archive + exoplanet.eu cross-checks during the hunting run (offline mode).",
+    )
+    parser.add_argument(
         "--backend",
         type=str,
         default="auto",
@@ -618,6 +629,23 @@ def main() -> None:
     for idx, t in enumerate(targets, 1):
         sid = t["star_id"]
         t0 = time.perf_counter()
+
+        archive_dict: dict[str, Any] | None = t.get("known_planet_archives")
+        if not args.skip_archive_check:
+            arch_res = check_known_exoplanets(
+                t.get("ra_deg"),
+                t.get("dec_deg"),
+                star_name=str(t.get("target_name") or sid),
+            )
+            archive_dict = arch_res.to_dict()
+            if arch_res.is_known_host and not args.allow_known_hosts:
+                print(
+                    f"\n[{idx}/{len(targets)}] [SKIP known host] {sid} — already in NASA/exoplanet.eu: "
+                    f"{', '.join(arch_res.all_planet_names[:5])} (pass --allow-known-hosts to override)",
+                    flush=True,
+                )
+                continue
+
         star_dir = args.data_dir / sid
         if not (star_dir / "manifest.json").exists():
             if is_carmenes:
@@ -770,9 +798,20 @@ def main() -> None:
             flush=True,
         )
 
+        _CAND_STATUSES = {
+            "CONFIRMED_MULTI_PLANET_CANDIDATE",
+            "STRONG_PLANET_CANDIDATE",
+            "LONG_PERIOD_OR_TREND_CANDIDATE",
+            "FOLLOW_UP_SUBTHRESHOLD",
+        }
+        is_cand_star = res_ncm["status"] in _CAND_STATUSES
+        is_known_star = bool(archive_dict and archive_dict.get("is_known_host"))
+        status_tag = candidate_status_tag(is_candidate=is_cand_star, is_known_host=is_known_star)
+
         results.append(
             {
                 "star_id": sid,
+                "candidate_status_tag": status_tag,
                 "sp_type": t.get("sp_type", ""),
                 "stellar_mass_msun": float(t.get("stellar_mass_msun", 1.0)),
                 "engine": engine_used,
@@ -780,6 +819,7 @@ def main() -> None:
                 "span_days": float(bjd[-1] - bjd[0]),
                 "gaia_dr4": t.get("gaia_dr4"),
                 "gaia_dr4_vetting": t.get("gaia_dr4_vetting"),
+                "known_planet_archives": archive_dict,
                 "serval_tm": {k: v for k, v in res_tm.items() if k not in ("periods_days", "power")},
                 "ncm_rv_transfer": {k: v for k, v in res_ncm.items() if k not in ("periods_days", "power")},
             }

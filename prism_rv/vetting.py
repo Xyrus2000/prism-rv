@@ -553,3 +553,62 @@ def fit_multi_output_gp(
         }
 
     return out
+
+
+CANDIDATE_TAG_NEW = "NEW_CANDIDATE"
+CANDIDATE_TAG_KNOWN = "KNOWN_CANDIDATE"
+CANDIDATE_TAG_NON = "NON_CANDIDATE"
+
+
+def candidate_status_tag(*, is_candidate: bool, is_known_host: bool = False) -> str:
+    """Return a standardized filename prefix indicating candidate & archive status.
+
+    Returns one of:
+      - ``'NEW_CANDIDATE'``: passes vetting and not listed in NASA / exoplanet.eu.
+      - ``'KNOWN_CANDIDATE'``: passes vetting (or skipped as known host) and listed in NASA / exoplanet.eu.
+      - ``'NON_CANDIDATE'``: does not pass candidate vetting.
+    """
+    if not is_candidate:
+        return CANDIDATE_TAG_NON
+    return CANDIDATE_TAG_KNOWN if is_known_host else CANDIDATE_TAG_NEW
+
+
+def format_candidate_filename(
+    star_id: str,
+    suffix: str,
+    *,
+    is_candidate: bool,
+    is_known_host: bool = False,
+) -> str:
+    """Build a candidate output filename prefixed with its status indicator.
+
+    Example: ``NEW_CANDIDATE_HD125881_stage2_vetting.json``.
+    """
+    tag = candidate_status_tag(is_candidate=is_candidate, is_known_host=is_known_host)
+    clean_star = str(star_id).strip()
+    clean_suffix = str(suffix).lstrip("_")
+    return f"{tag}_{clean_star}_{clean_suffix}" if clean_suffix else f"{tag}_{clean_star}"
+
+
+def is_stage2_candidate(
+    gls_fap: float,
+    stage2_models: dict[str, Any],
+    *,
+    max_fap: float = 1e-3,
+    max_delta_bic_kep_vs_gp: float = 0.0,
+    max_delta_bic_gp_plus_pl_vs_gp: float = -2.0,
+    mogp_delta_bic: float | None = None,
+    max_mogp_delta_bic: float = -5.0,
+) -> bool:
+    """Classify whether a Stage 2 vetting result qualifies as a planetary candidate."""
+    if not np.isfinite(gls_fap) or float(gls_fap) > float(max_fap):
+        return False
+    dbic_kep_gp = float(stage2_models.get("delta_bic_keplerian_vs_gp", np.inf))
+    dbic_gp_pl = float(stage2_models.get("qp_gp_plus_planet", {}).get("delta_bic_vs_gp", np.inf))
+    if dbic_kep_gp <= float(max_delta_bic_kep_vs_gp):
+        return True
+    if dbic_gp_pl <= float(max_delta_bic_gp_plus_pl_vs_gp):
+        return True
+    if mogp_delta_bic is not None and np.isfinite(mogp_delta_bic) and float(mogp_delta_bic) <= float(max_mogp_delta_bic):
+        return True
+    return False

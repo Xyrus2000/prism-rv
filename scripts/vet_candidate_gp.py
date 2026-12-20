@@ -27,6 +27,7 @@ import numpy as np
 from prism_rv.astro_methods import compute_ccf_and_indicators
 from prism_rv.backend import PRISMRVEngine, load_prism_rv_checkpoint, resolve_backend
 from prism_rv.baselines import TemplateMatchingBaseline
+from prism_rv.data.exoplanet_archives import check_known_exoplanets
 from prism_rv.data.streaming import RVMemmapStore
 from prism_rv.metrics import compute_gls_periodogram, compute_window_function
 from prism_rv.orbits import estimate_planet_mass_sini
@@ -37,8 +38,11 @@ from prism_rv.preprocess import (
     select_clean_template_epochs,
 )
 from prism_rv.vetting import (
+    candidate_status_tag,
     chromatic_consistency,
     fit_stage2_models,
+    format_candidate_filename,
+    is_stage2_candidate,
     nightly_bin_rv,
     split_half_phase_coherence,
 )
@@ -75,11 +79,79 @@ def main() -> None:
         choices=["auto", "numpy", "torch"],
         help="PRISM-RV compute core: 'numpy' (NumPy/SciPy), 'torch' (PyTorch), or 'auto' (default: auto).",
     )
+    parser.add_argument(
+        "--ra",
+        type=float,
+        default=None,
+        help="Optional target RA [deg] for NASA + exoplanet.eu archive cross-check (read from manifest if omitted).",
+    )
+    parser.add_argument(
+        "--dec",
+        type=float,
+        default=None,
+        help="Optional target Dec [deg] for NASA + exoplanet.eu archive cross-check (read from manifest if omitted).",
+    )
+    parser.add_argument(
+        "--star-name",
+        type=str,
+        default=None,
+        help="Optional catalog star name for archive cross-check (defaults to --star-dir basename).",
+    )
+    parser.add_argument(
+        "--allow-known-hosts",
+        action="store_true",
+        help="Continue Stage 2 vetting even if the star has known planets in NASA Exoplanet Archive or exoplanet.eu.",
+    )
+    parser.add_argument(
+        "--skip-archive-check",
+        action="store_true",
+        help="Skip live NASA Exoplanet Archive + exoplanet.eu cross-checks (offline mode).",
+    )
     parser.add_argument("--out-dir", type=Path, default=Path("runs/stage2_vetting"))
     args = parser.parse_args()
 
     backend = resolve_backend(args.backend)
     st = RVMemmapStore(args.star_dir)
+
+    # Built-in NASA Exoplanet Archive + exoplanet.eu known-host guard
+    meta = st.manifest.get("meta", {}) if isinstance(st.manifest, dict) else {}
+    ra_deg = args.ra if args.ra is not None else (st.manifest.get("ra_deg") or meta.get("ra_deg"))
+    dec_deg = args.dec if args.dec is not None else (st.manifest.get("dec_deg") or meta.get("dec_deg"))
+    star_name = args.star_name or str(st.manifest.get("target_name") or meta.get("target_name") or args.star_dir.name)
+    archive_report: dict[str, Any] | None = None
+    is_known_host = False
+    if not args.skip_archive_check:
+        arch = check_known_exoplanets(
+            ra_deg,
+            dec_deg,
+            star_name=star_name,
+            candidate_period_days=args.period,
+        )
+        archive_report = arch.to_dict()
+        is_known_host = arch.is_known_host
+        if arch.is_known_host and not args.allow_known_hosts:
+            print(
+                f"[SKIP known host] {star_name} already has known planet(s) in NASA/exoplanet.eu: "
+                f"{', '.join(arch.all_planet_names)} (pass --allow-known-hosts to vet anyway)."
+            )
+            args.out_dir.mkdir(parents=True, exist_ok=True)
+            skip_tag = candidate_status_tag(is_candidate=True, is_known_host=True)
+            out_json = args.out_dir / format_candidate_filename(
+                args.star_dir.name, "stage2_vetting.json", is_candidate=True, is_known_host=True
+            )
+            out_json.write_text(
+                json.dumps(
+                    {
+                        "star_id": args.star_dir.name,
+                        "candidate_status_tag": skip_tag,
+                        "skipped_known_host": True,
+                        "known_planet_archives": archive_report,
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            return
     flux, sig, dq, _ = load_clean_orders(st)
     n_orders = min(15, flux.shape[1])
     flux, sig, dq = flux[:, :n_orders, :], sig[:, :n_orders, :], dq[:, :n_orders, :]
@@ -167,9 +239,16 @@ def main() -> None:
                     "gls_fap": float(g_a["fap"]),
                 }
 
+    is_cand = is_stage2_candidate(float(gls["fap"]), models)
+    status_tag = candidate_status_tag(is_candidate=is_cand, is_known_host=is_known_host)
+
     report = {
         "star_id": args.star_dir.name,
+        "candidate_status_tag": status_tag,
+        "is_candidate": is_cand,
+        "is_known_host": is_known_host,
         "engine": engine,
+        "known_planet_archives": archive_report,
         "n_exposures": int(bjd.size),
         "n_nights": int(t_n.size),
         "span_days": span_d,
@@ -186,7 +265,9 @@ def main() -> None:
     }
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    out_json = args.out_dir / f"{args.star_dir.name}_stage2_vetting.json"
+    out_json = args.out_dir / format_candidate_filename(
+        args.star_dir.name, "stage2_vetting.json", is_candidate=is_cand, is_known_host=is_known_host
+    )
     out_json.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     # Quick 2-panel diagnostic figure (GLS + window function & phase-folded RV)
@@ -214,11 +295,13 @@ def main() -> None:
     ax2.legend()
     ax2.grid(alpha=0.25)
     plt.tight_layout()
-    out_png = args.out_dir / f"{args.star_dir.name}_stage2_vetting.png"
+    out_png = args.out_dir / format_candidate_filename(
+        args.star_dir.name, "stage2_vetting.png", is_candidate=is_cand, is_known_host=is_known_host
+    )
     fig.savefig(out_png)
     plt.close(fig)
 
-    print(f"Stage 2 Vetting Complete for {args.star_dir.name} ({engine}):")
+    print(f"Stage 2 Vetting Complete for {args.star_dir.name} [{status_tag}] ({engine}):")
     print(f"  P = {best_p:.3f} d | K = {models['keplerian_circular']['k_m_s']:.2f} m/s | M sin i = {mass['m_sini_earth']:.1f} M_E")
     print(f"  BIC: Null={models['null']['bic']:.1f} | Kep={models['keplerian_circular']['bic']:.1f} | QP-GP={models['qp_gp']['bic']:.1f} (P_rot={models['qp_gp']['p_rot_days']:.1f}d) | GP+Pl={models['qp_gp_plus_planet']['bic']:.1f}")
     print(f"  Split-half dPhi = {split_coh['delta_phase_deg']:.1f} deg | Blue/Red ratio = {chrom['k_ratio_blue_over_red']:.2f} (dPhi={chrom['delta_phase_deg']:.1f} deg)")
